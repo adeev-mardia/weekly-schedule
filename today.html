@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Today — Adeev</title>
+<meta name="theme-color" content="#1b1b1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Today">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #1b1b1f; --panel: #26262b; --panel-2: #2e2e34; --line: #38383f;
+    --text: #e8e8ea; --muted: #9a9aa2; --faint: #6f6f77; --accent: #7c8cff; --danger: #ff6b6b;
+    --fitness:#c8933a; --learning:#3a93b5; --work:#3f9d5a; --personal:#c85566; --admin:#8a6bc4;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { background: var(--bg); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+    color: var(--text);
+    min-height: 100vh;
+    padding: calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 28px);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 520px; margin: 0 auto; }
+
+  header { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 18px; }
+  .date-day { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .date-sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .clock { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  #status { font-size: 11px; color: var(--faint); display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #7bd88f; }
+  .dot.saving { background: #ffce54; } .dot.offline { background: var(--danger); }
+
+  /* The big "now" card */
+  .now {
+    position: relative; overflow: hidden;
+    border-radius: 22px; padding: 22px 22px 20px;
+    background: var(--panel); border: 1px solid var(--line);
+    margin-bottom: 14px;
+  }
+  .now::before { content: ""; position: absolute; inset: 0; background: var(--cat, var(--accent)); opacity: 0.16; pointer-events: none; }
+  .now .label { position: relative; font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--cat, var(--accent)); filter: brightness(1.35); }
+  .now .name { position: relative; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; margin: 8px 0 6px; word-wrap: break-word; }
+  .now .times { position: relative; color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .now .left { position: relative; font-size: 46px; font-weight: 700; letter-spacing: -0.03em; margin-top: 18px; font-variant-numeric: tabular-nums; line-height: 1; }
+  .now .left small { font-size: 16px; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 6px; }
+  .bar { position: relative; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); margin-top: 16px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 4px; background: var(--cat, var(--accent)); transition: width 0.6s ease; }
+  .now .note { position: relative; margin-top: 14px; font-size: 14px; line-height: 1.45; color: var(--text); opacity: 0.85; white-space: pre-wrap; }
+  .now.free { border-style: dashed; }
+  .now.free::before { opacity: 0.06; }
+
+  /* Up next */
+  .next {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    padding: 14px 16px; margin-bottom: 22px;
+  }
+  .next .tag { font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+  .next .nname { font-size: 17px; font-weight: 600; margin-top: 2px; }
+  .next .ntime { margin-left: auto; text-align: right; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .next .ntime b { display: block; color: var(--text); font-size: 15px; font-weight: 600; }
+  .stripe { width: 5px; align-self: stretch; border-radius: 3px; background: var(--cat, var(--accent)); flex-shrink: 0; }
+
+  h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 4px 10px; }
+  .list { display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 13px; background: var(--panel); border: 1px solid transparent; }
+  .row .rtime { width: 74px; flex-shrink: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .row .rname { font-size: 15px; font-weight: 500; flex: 1; min-width: 0; }
+  .row .rdur { font-size: 12px; color: var(--faint); white-space: nowrap; }
+  .row.done { opacity: 0.38; }
+  .row.done .rname { text-decoration: line-through; text-decoration-color: rgba(255,255,255,0.3); }
+  .row.current { border-color: var(--cat, var(--accent)); background: var(--panel-2); }
+  .empty { color: var(--muted); text-align: center; padding: 40px 10px; font-size: 15px; line-height: 1.5; }
+
+  footer { margin-top: 26px; text-align: center; font-size: 12px; color: var(--faint); }
+  footer a { color: var(--muted); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="date-day" id="dayName">Today</div>
+      <div class="date-sub" id="dateSub"></div>
+    </div>
+    <div>
+      <div class="clock" id="clock"></div>
+      <div id="status"><span class="dot" id="dot"></span><span id="statusText">Loading</span></div>
+    </div>
+  </header>
+
+  <div id="nowCard"></div>
+  <div id="nextCard"></div>
+
+  <h2 id="restTitle">Today</h2>
+  <div class="list" id="list"></div>
+
+  <footer><a href="calendar.html">Open full week</a></footer>
+</div>
+
+<script>
+  // Same database and public key the calendar page already uses.
+  const SUPABASE_URL = "https://dpeqofrtsecvnnverrrd.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_HcFlABnlNvEYxkk6ybxreg_b8pmUMvT";
+  const ROW_ID = "main";
+  const STORAGE_KEY = "adeev_schedule_v3";        // same key as calendar.html
+  const REFETCH_MS = 5 * 60 * 1000;                // pull fresh data every 5 minutes
+  const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+
+  let sb = null;
+  try { if (window.supabase) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY); } catch (e) {}
+
+  let state = null;     // { schedule: {Monday:[...]}, notes: {} }
+  let lastFetch = 0;
+
+  function setStatus(kind, text) {
+    document.getElementById("dot").className = "dot" + (kind === "saving" ? " saving" : kind === "offline" ? " offline" : "");
+    document.getElementById("statusText").textContent = text;
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+  function fmt(h) {
+    let total = Math.round(h * 60); total = ((total % 1440) + 1440) % 1440;
+    const hh = Math.floor(total / 60), mm = total % 60, ap = hh >= 12 ? "PM" : "AM";
+    let d = hh % 12; if (d === 0) d = 12;
+    return `${d}:${String(mm).padStart(2, "0")} ${ap}`;
+  }
+  function dur(h) {
+    const m = Math.round(h * 60);
+    if (m < 60) return `${m} min`;
+    const hh = Math.floor(m / 60), mm = m % 60;
+    return mm ? `${hh} h ${mm} min` : `${hh} h`;
+  }
+  function left(mins, word = "left") {
+    mins = Math.max(0, Math.ceil(mins - 1e-6));
+    if (mins < 60) return `${mins}<small>min ${word}</small>`;
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return `${h}h ${String(m).padStart(2, "0")}m<small>${word}</small>`;
+  }
+  const catVar = (cat) => ["work","learning","fitness","personal","admin"].includes(cat) ? `var(--${cat})` : "var(--accent)";
+
+  function todayInfo() {
+    const now = new Date();
+    const day = DAYS[(now.getDay() + 6) % 7];
+    const hour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    return { now, day, hour };
+  }
+
+  function itemsFor(day) {
+    const list = (state && state.schedule && state.schedule[day]) || [];
+    return list
+      .filter(ev => ev && typeof ev.start === "number" && typeof ev.dur === "number")
+      .map(ev => ({ ...ev, end: ev.start + ev.dur }))
+      .sort((a, b) => a.start - b.start);
+  }
+
+  function render() {
+    const { now, day, hour } = todayInfo();
+    document.getElementById("dayName").textContent = day;
+    document.getElementById("dateSub").textContent = now.toLocaleDateString(undefined, { month: "long", day: "numeric" });
+    document.getElementById("clock").textContent = fmt(now.getHours() + now.getMinutes() / 60);
+
+    const nowCard = document.getElementById("nowCard");
+    const nextCard = document.getElementById("nextCard");
+    const list = document.getElementById("list");
+
+    if (!state) {
+      nowCard.innerHTML = `<div class="empty">Loading your schedule…</div>`;
+      nextCard.innerHTML = ""; list.innerHTML = "";
+      return;
+    }
+
+    const items = itemsFor(day);
+    const notes = state.notes || {};
+
+    // Current: the most recently started activity that hasn't ended yet.
+    const active = items.filter(ev => ev.start <= hour && hour < ev.end);
+    const current = active.length ? active[active.length - 1] : null;
+    const upcoming = items.filter(ev => ev.start > hour);
+    const next = upcoming[0] || null;
+
+    if (current) {
+      const total = current.dur * 60, gone = (hour - current.start) * 60;
+      const pct = Math.min(100, Math.max(0, (gone / total) * 100));
+      const note = notes[current.name] && notes[current.name].trim();
+      nowCard.innerHTML = `
+        <div class="now" style="--cat:${catVar(current.cat)}">
+          <div class="label">Now · ${esc(current.cat || "")}</div>
+          <div class="name">${esc(current.name)}</div>
+          <div class="times">${fmt(current.start)} – ${fmt(current.end)}</div>
+          <div class="left">${left(total - gone)}</div>
+          <div class="bar"><div style="width:${pct.toFixed(1)}%"></div></div>
+          ${note ? `<div class="note">${esc(note)}</div>` : ""}
+        </div>`;
+    } else if (next) {
+      const prevEnd = items.filter(ev => ev.end <= hour).reduce((m, ev) => Math.max(m, ev.end), null);
+      const gap = next.start - (prevEnd == null ? hour : prevEnd);
+      const pct = prevEnd == null ? 0 : Math.min(100, Math.max(0, ((hour - prevEnd) / gap) * 100));
+      nowCard.innerHTML = `
+        <div class="now free">
+          <div class="label">${prevEnd == null ? "Before your day starts" : "Free time"}</div>
+          <div class="name">Free until ${fmt(next.start)}</div>
+          <div class="times">Then ${esc(next.name)}</div>
+          <div class="left">${left((next.start - hour) * 60, "to go")}</div>
+          <div class="bar"><div style="width:${pct.toFixed(1)}%"></div></div>
+        </div>`;
+    } else if (items.length) {
+      const tomorrow = DAYS[(DAYS.indexOf(day) + 1) % 7];
+      const first = itemsFor(tomorrow)[0];
+      nowCard.innerHTML = `
+        <div class="now free">
+          <div class="label">All done</div>
+          <div class="name">That's today finished</div>
+          <div class="times">${first ? `Tomorrow starts with ${esc(first.name)} at ${fmt(first.start)}` : "Nothing planned for tomorrow"}</div>
+        </div>`;
+    } else {
+      nowCard.innerHTML = `
+        <div class="now free">
+          <div class="label">Free day</div>
+          <div class="name">Nothing planned today</div>
+          <div class="times">Add activities on the full week page.</div>
+        </div>`;
+    }
+
+    // Up next (only shown when something is running, since the free card already names it)
+    if (current && next) {
+      nextCard.innerHTML = `
+        <div class="next" style="--cat:${catVar(next.cat)}">
+          <div class="stripe"></div>
+          <div><div class="tag">Up next</div><div class="nname">${esc(next.name)}</div></div>
+          <div class="ntime"><b>${fmt(next.start)}</b>in ${dur(next.start - hour).replace(/^0 min$/, "under a minute")}</div>
+        </div>`;
+    } else {
+      nextCard.innerHTML = current ? "" : `<div style="height:8px"></div>`;
+    }
+
+    // Rest of the day
+    document.getElementById("restTitle").textContent = items.length ? `${day}'s plan` : "";
+    list.innerHTML = items.map(ev => {
+      const cls = ev === current ? "current" : ev.end <= hour ? "done" : "";
+      return `<div class="row ${cls}" style="--cat:${catVar(ev.cat)}">
+        <div class="stripe"></div>
+        <div class="rtime">${fmt(ev.start)}</div>
+        <div class="rname">${esc(ev.name)}</div>
+        <div class="rdur">${dur(ev.dur)}</div>
+      </div>`;
+    }).join("");
+  }
+
+  function loadLocal() {
+    try { const s = localStorage.getItem(STORAGE_KEY); if (s) { const p = JSON.parse(s); if (p && p.schedule) state = p; } } catch (e) {}
+  }
+
+  async function fetchRemote() {
+    if (!sb) { setStatus("offline", state ? "Offline · saved copy" : "Offline"); return; }
+    lastFetch = Date.now();
+    try {
+      const { data, error } = await sb.from("schedule_store").select("data").eq("id", ROW_ID).single();
+      if (error) throw error;
+      if (data && data.data && data.data.schedule) {
+        state = data.data;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+        setStatus("ok", "Synced");
+        render();
+      } else {
+        setStatus("offline", "No schedule found");
+      }
+    } catch (e) {
+      setStatus("offline", state ? "Offline · saved copy" : "Offline");
+    }
+  }
+
+  // Tick on every minute boundary so the countdown stays exact.
+  function scheduleTick() {
+    const now = new Date();
+    const ms = (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 50;
+    setTimeout(() => {
+      render();
+      if (Date.now() - lastFetch > REFETCH_MS) fetchRemote();
+      scheduleTick();
+    }, ms);
+  }
+
+  // When the app comes back to the foreground, update straight away.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { render(); fetchRemote(); }
+  });
+  window.addEventListener("online", fetchRemote);
+
+  loadLocal();
+  render();
+  if (state) setStatus("saving", "Updating");
+  fetchRemote();
+  scheduleTick();
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  }
+</script>
+</body>
+</html>
