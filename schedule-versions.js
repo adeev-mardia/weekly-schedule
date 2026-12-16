@@ -7,7 +7,10 @@
 //     { id: "v1", name: "During driving classes", start: null,         schedule: { Monday: [ {name, cat, start, dur} ], ... } },
 //     { id: "v2", name: "After driving classes",  start: "2027-01-20", schedule: { ... } }
 //   ],
-//   schedule: { ... }   // copy of the first version, kept for older copies of the site
+//   schedule: { ... },  // copy of the first version, kept for older copies of the site
+//   weeks: {            // changes for one week only, keyed by that week's Monday
+//     "2026-12-21": { removed: [ {day, name, start} ], added: [ {day, name, cat, start, dur} ] }
+//   }
 // }
 //
 // A version's start is a date (YYYY-MM-DD) in your own time zone, or null for "from the beginning".
@@ -23,6 +26,36 @@
   function copy(x) { return JSON.parse(JSON.stringify(x)); }
   function fullWeek(s) { const w = emptyWeek(); DAYS.forEach(d => { if (s && Array.isArray(s[d])) w[d] = s[d]; }); return w; }
 
+  function mondayOf(d) {
+    const x = typeof d === "string" ? new Date(d + "T00:00:00") : d;
+    return new Date(x.getFullYear(), x.getMonth(), x.getDate() - ((x.getDay() + 6) % 7));
+  }
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+
+  // This week's own changes (or null). With create=true, makes an empty entry to edit.
+  function weekEntry(state, when, create) {
+    const key = dateKey(mondayOf(when));
+    if (!state.weeks || typeof state.weeks !== "object") { if (!create) return null; state.weeks = {}; }
+    if (!state.weeks[key] && create) state.weeks[key] = { removed: [], added: [] };
+    const w = state.weeks[key];
+    if (w) { if (!Array.isArray(w.removed)) w.removed = []; if (!Array.isArray(w.added)) w.added = []; }
+    return w || null;
+  }
+  function weekHasChanges(state, when) {
+    const w = weekEntry(state, when, false);
+    return !!(w && (w.removed.length || w.added.length));
+  }
+  // Drop week changes older than 8 weeks, and empty ones.
+  function pruneWeeks(state) {
+    if (!state.weeks) return;
+    const cutoff = dateKey(addDays(mondayOf(new Date()), -56));
+    Object.keys(state.weeks).forEach(k => {
+      const w = state.weeks[k];
+      if (k < cutoff || !w || (!(w.removed || []).length && !(w.added || []).length)) delete state.weeks[k];
+    });
+  }
+  const sameEv = (r, day, name, start) => r.day === day && r.name === name && Number(r.start) === Number(start);
+
   function dateKey(d) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
@@ -31,6 +64,7 @@
   function normalize(state) {
     let changed = false;
     if (!state.notes) { state.notes = {}; changed = true; }
+    if (!state.weeks || typeof state.weeks !== "object" || Array.isArray(state.weeks)) { state.weeks = {}; changed = true; }
     if (!Array.isArray(state.versions) || !state.versions.length) {
       const first = fullWeek(state.schedule);
       state.versions = [
@@ -71,17 +105,28 @@
       .sort((a, b) => a.start.localeCompare(b.start))[0] || null;
   }
 
-  // One-off overrides (table schedule_overrides): {day: "YYYY-MM-DD", start_hour, end_hour, label, cat}.
-  // Returns the plan for one date: schedule items with anything overlapping an override removed,
-  // plus the overrides themselves. Each item: {name, cat, start, end, dur, source, override}.
+  // The plan for one date, in three layers:
+  //   1. the schedule version in use that day (source "schedule"),
+  //   2. this week's own changes: some of those removed, some added (source "week"),
+  //   3. one-off overrides from the table schedule_overrides {day, start_hour, end_hour, label, cat}:
+  //      anything overlapping one is moved out (listed in displaced) and the override shows (source "override").
+  // Each item: {name, cat, start, end, dur, source, ...}.
   function planFor(state, when, overrides) {
     const d = typeof when === "string" ? new Date(when + "T00:00:00") : when;
     const key = dateKey(d);
     const day = DAYS[(d.getDay() + 6) % 7];
     const v = versionFor(state, d);
+    const wk = state ? weekEntry(state, d, false) : null;
+    const removedByWeek = [];
     const base = ((v && v.schedule && v.schedule[day]) || [])
       .filter(ev => ev && typeof ev.start === "number" && typeof ev.dur === "number")
-      .map(ev => ({ name: ev.name, cat: ev.cat, start: ev.start, end: ev.start + ev.dur, dur: ev.dur, source: "schedule" }));
+      .map(ev => ({ name: ev.name, cat: ev.cat, start: ev.start, end: ev.start + ev.dur, dur: ev.dur, source: "schedule" }))
+      .filter(ev => {
+        if (wk && wk.removed.some(r => sameEv(r, day, ev.name, ev.start))) { removedByWeek.push(ev); return false; }
+        return true;
+      })
+      .concat(wk ? wk.added.map((a, idx) => ({ a, idx })).filter(x => x.a.day === day && typeof x.a.start === "number")
+        .map(({ a, idx }) => ({ name: a.name, cat: a.cat, start: a.start, end: a.start + a.dur, dur: a.dur, source: "week", addedIndex: idx })) : []);
     const ovs = (overrides || []).filter(o => o && o.day === key)
       .map(o => ({ name: o.label, cat: o.cat || "personal", start: Number(o.start_hour), end: Number(o.end_hour),
                    dur: Number(o.end_hour) - Number(o.start_hour), source: "override", override: o }));
@@ -92,8 +137,8 @@
       return true;
     });
     const items = kept.concat(ovs).sort((a, b) => a.start - b.start || a.end - b.end);
-    return { day, key, version: v, items, displaced };
+    return { day, key, version: v, items, displaced, removedByWeek };
   }
 
-  window.ScheduleVersions = { planFor,  DAYS, DEFAULT_NEXT_START, normalize, sortVersions, versionFor, nextVersionAfter, dateKey, emptyWeek, copy };
+  window.ScheduleVersions = { planFor, mondayOf, addDays, weekEntry, weekHasChanges, pruneWeeks, sameEv,  DAYS, DEFAULT_NEXT_START, normalize, sortVersions, versionFor, nextVersionAfter, dateKey, emptyWeek, copy };
 })();

@@ -108,6 +108,25 @@
 
   footer { margin-top: 26px; text-align: center; font-size: 12px; color: var(--faint); }
   footer a { color: var(--muted); text-decoration: none; }
+  .nav { display: flex; gap: 8px; margin-top: 22px; }
+  .nav a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 11px 4px; border-radius: 13px;
+           background: var(--panel); border: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; }
+  .nav a span { font-size: 18px; line-height: 1; }
+
+  /* Other days */
+  .wk-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .wk-nav button { width: 40px; height: 40px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 18px; }
+  .wk-nav .wk-mid { flex: 1; text-align: center; }
+  .wk-nav .wk-mid b { display: block; font-size: 16px; }
+  .wk-nav .wk-mid span { font-size: 12.5px; color: var(--muted); }
+  .days { display: flex; gap: 5px; margin-bottom: 16px; }
+  .days button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border-radius: 11px;
+                 border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: 11.5px; position: relative; }
+  .days button b { font-size: 16px; color: var(--text); }
+  .days button.today span, .days button.today b { color: var(--accent); }
+  .days button.on { border-color: var(--accent); background: var(--panel-2); }
+  .days button i { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: #ffce54; }
+  .day-title { font-size: 22px; font-weight: 700; margin: 4px 4px 10px; }
 </style>
 </head>
 <body>
@@ -129,7 +148,27 @@
   <h2 id="restTitle">Today</h2>
   <div class="list" id="list"></div>
 
-  <footer><a href="#checkin">Check in on today</a> · <a href="calendar.html">Open full week</a></footer>
+  <nav class="nav">
+    <a href="#days"><span>📅</span>Other days</a>
+    <a href="#checkin"><span>✅</span>Check in</a>
+    <a href="calendar.html"><span>✏️</span>Edit week</a>
+  </nav>
+</div>
+
+<div class="wrap" id="daysView" hidden>
+  <div class="ck-head">
+    <div class="ck-title">Other days</div>
+    <a class="back" href="#">Today</a>
+  </div>
+  <div class="wk-nav">
+    <button id="dvPrev" aria-label="Previous week">‹</button>
+    <div class="wk-mid"><b id="dvWeek"></b><span id="dvWeekSub"></span></div>
+    <button id="dvNext" aria-label="Next week">›</button>
+  </div>
+  <div class="days" id="dvDays"></div>
+  <div class="day-title" id="dvTitle"></div>
+  <div class="list" id="dvList"></div>
+  <footer><a href="calendar.html">Edit this week on the full page</a></footer>
 </div>
 
 <div class="wrap" id="checkinView" hidden>
@@ -188,6 +227,8 @@
     const h = Math.floor(mins / 60), m = mins % 60;
     return `${h}h ${String(m).padStart(2, "0")}m<small>${word}</small>`;
   }
+  const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const shortDate = (d) => `${d.getDate()} ${MON[d.getMonth()]}`;
   const catVar = (cat) => ["work","learning","fitness","personal","admin"].includes(cat) ? `var(--${cat})` : "var(--accent)";
 
   function todayInfo() {
@@ -201,7 +242,8 @@
   function itemsFor(day, date) {
     return state ? SV.planFor(state, date, overrides).items : [];
   }
-  const tag = (ev) => ev.source === "override" ? `<span class="oneoff">one-off</span>` : "";
+  const tag = (ev) => ev.source === "override" ? `<span class="oneoff">one-off</span>`
+    : ev.source === "week" ? `<span class="oneoff">this week</span>` : "";
 
   function render() {
     const { now, day, hour } = todayInfo();
@@ -242,7 +284,7 @@
       const note = notes[current.name] && notes[current.name].trim();
       nowCard.innerHTML = `
         <div class="now" style="--cat:${catVar(current.cat)}">
-          <div class="label">Now · ${current.source === "override" ? "one-off plan" : esc(current.cat || "")}</div>
+          <div class="label">Now · ${current.source === "override" ? "one-off plan" : esc(current.cat || "") + (current.source === "week" ? " · this week only" : "")}</div>
           <div class="name">${esc(current.name)}</div>
           <div class="times">${fmt(current.start)} – ${fmt(current.end)}</div>
           <div class="left">${left(total - gone)}</div>
@@ -327,13 +369,13 @@
       } else {
         setStatus("offline", "No schedule found");
       }
-      // One-off plans from yesterday onwards.
-      const y = new Date(); y.setDate(y.getDate() - 1);
+      // One-off plans from the start of last week onwards (Other days can show last week too).
+      const y = SV.addDays(SV.mondayOf(new Date()), -7);
       const ov = await sb.from("schedule_overrides").select("id,day,start_hour,end_hour,label,cat").gte("day", SV.dateKey(y)).order("day").limit(200);
       if (!ov.error && Array.isArray(ov.data)) {
         overrides = ov.data;
         try { localStorage.setItem(OVERRIDES_KEY, JSON.stringify(overrides)); } catch (e) {}
-        render(); if (!checkinView.hidden) renderCheckin();
+        render(); if (!checkinView.hidden) renderCheckin(); if (!daysView.hidden) renderDays();
       }
     } catch (e) {
       setStatus("offline", state ? "Offline · saved copy" : "Offline");
@@ -434,7 +476,7 @@
     const rows = plan.items.map(ev => ({ day, activity: ev.name, cat: ev.cat || null, start_hour: ev.start, end_hour: ev.end,
         status: ckMarks[ckKey(ev)] || "missed", source: ev.source, updated_at: new Date().toISOString() }))
       .concat(plan.displaced.map(ev => ({ day, activity: ev.name, cat: ev.cat || null, start_hour: ev.start, end_hour: ev.end,
-        status: "displaced", source: "schedule", updated_at: new Date().toISOString() })));
+        status: "displaced", source: ev.source || "schedule", updated_at: new Date().toISOString() })));
     if (!rows.length) return;
     const btn = document.getElementById("ckSave");
     btn.disabled = true; msg.textContent = "Saving…";
@@ -455,10 +497,50 @@
   document.getElementById("ckYesterday").onclick = () => { const n = new Date(); setCkDate(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1)); };
   document.getElementById("ckSave").onclick = saveCheckin;
 
+  // ---- Other days: any day's plan, with week-only changes and one-off plans ----
+  const daysView = document.getElementById("daysView");
+  let dvDate = null;
+  function renderDays() {
+    if (!dvDate) { const n = new Date(); dvDate = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1); }
+    const mon = SV.mondayOf(dvDate), todayKey = SV.dateKey(new Date());
+    const n = Math.round((mon - SV.mondayOf(new Date())) / (7 * 864e5));
+    document.getElementById("dvWeek").textContent = `${shortDate(mon)} – ${shortDate(SV.addDays(mon, 6))}`;
+    const changed = state && SV.weekHasChanges(state, mon);
+    document.getElementById("dvWeekSub").textContent = (n === 0 ? "This week" : n === 1 ? "Next week" : n === -1 ? "Last week" : n > 0 ? `In ${n} weeks` : `${-n} weeks ago`)
+      + (changed ? " · has its own changes" : "");
+    const wk = state ? SV.weekEntry(state, mon, false) : null;
+    document.getElementById("dvDays").innerHTML = DAYS.map((d, i) => {
+      const date = SV.addDays(mon, i), key = SV.dateKey(date);
+      const mark = (wk && (wk.added.some(a => a.day === d) || wk.removed.some(r => r.day === d))) || overrides.some(o => o.day === key);
+      return `<button data-i="${i}" class="${key === SV.dateKey(dvDate) ? "on" : ""}${key === todayKey ? " today" : ""}"><span>${d.slice(0, 3)}</span><b>${date.getDate()}</b>${mark ? "<i></i>" : ""}</button>`;
+    }).join("");
+    document.querySelectorAll("#dvDays button").forEach(b => b.onclick = () => { dvDate = SV.addDays(mon, Number(b.dataset.i)); renderDays(); });
+    const dayName = DAYS[(dvDate.getDay() + 6) % 7];
+    const rel = SV.dateKey(dvDate) === todayKey ? "Today" : SV.dateKey(dvDate) === SV.dateKey(SV.addDays(new Date(), 1)) ? "Tomorrow" : dayName;
+    document.getElementById("dvTitle").textContent = `${rel}, ${shortDate(dvDate)}`;
+    const list = document.getElementById("dvList");
+    if (!state) { list.innerHTML = `<div class="empty">Loading your schedule…</div>`; return; }
+    const plan = SV.planFor(state, dvDate, overrides);
+    list.innerHTML = plan.items.length ? plan.items.map(ev => `<div class="row" style="--cat:${catVar(ev.cat)}">
+        <div class="stripe"></div>
+        <div class="rtime">${fmt(ev.start)}</div>
+        <div class="rname">${esc(ev.name)}${tag(ev)}</div>
+        <div class="rdur">${dur(ev.dur)}</div>
+      </div>`).join("") : `<div class="empty">Nothing planned this day.</div>`;
+    const removed = plan.removedByWeek.filter(r => !(wk && wk.added.some(a => a.was && SV.sameEv(a.was, dayName, r.name, r.start))));
+    if (removed.length) list.insertAdjacentHTML("beforeend", `<div class="ghost">Taken off for this week: ${removed.map(g => esc(g.name)).join(", ")}</div>`);
+    if (plan.displaced.length) list.insertAdjacentHTML("beforeend", `<div class="ghost">Moved out by one-off plans: ${plan.displaced.map(g => esc(g.name)).join(", ")}</div>`);
+  }
+  document.getElementById("dvPrev").onclick = () => { dvDate = SV.addDays(dvDate, -7); renderDays(); };
+  document.getElementById("dvNext").onclick = () => { dvDate = SV.addDays(dvDate, 7); renderDays(); };
+
   function route() {
-    const ck = location.hash === "#checkin";
-    checkinView.hidden = !ck; mainView.hidden = ck;
-    if (ck) { setCkDate(defaultCheckinDate()); window.scrollTo(0, 0); } else render();
+    const ck = location.hash === "#checkin", dv = location.hash === "#days";
+    checkinView.hidden = !ck; daysView.hidden = !dv; mainView.hidden = ck || dv;
+    window.scrollTo(0, 0);
+    if (ck) setCkDate(defaultCheckinDate());
+    else if (dv) { dvDate = null; renderDays(); }
+    else render();
   }
   window.addEventListener("hashchange", route);
 
