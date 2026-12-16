@@ -13,6 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="schedule-versions.js"></script>
 <style>
   :root {
     --bg: #1b1b1f; --panel: #26262b; --panel-2: #2e2e34; --line: #38383f;
@@ -153,8 +154,10 @@
     return { now, day, hour };
   }
 
-  function itemsFor(day) {
-    const list = (state && state.schedule && state.schedule[day]) || [];
+  // Activities for a weekday, from the schedule version in use on that date.
+  function itemsFor(day, date) {
+    const v = state ? window.ScheduleVersions.versionFor(state, date) : null;
+    const list = (v && v.schedule && v.schedule[day]) || [];
     return list
       .filter(ev => ev && typeof ev.start === "number" && typeof ev.dur === "number")
       .map(ev => ({ ...ev, end: ev.start + ev.dur }))
@@ -177,7 +180,15 @@
       return;
     }
 
-    const items = itemsFor(day);
+    const items = itemsFor(day, now);
+    const nextVer = window.ScheduleVersions.nextVersionAfter(state, now);
+    let sub = now.toLocaleDateString(undefined, { month: "long", day: "numeric" });
+    if (nextVer) {
+      const [y, m, d] = nextVer.start.split("-").map(Number);
+      const days = Math.round((new Date(y, m - 1, d) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+      if (days <= 7) sub += ` · ${nextVer.name || "New schedule"} starts ${days === 1 ? "tomorrow" : "in " + days + " days"}`;
+    }
+    document.getElementById("dateSub").textContent = sub;
     const notes = state.notes || {};
 
     // Current: the most recently started activity that hasn't ended yet.
@@ -213,7 +224,8 @@
         </div>`;
     } else if (items.length) {
       const tomorrow = DAYS[(DAYS.indexOf(day) + 1) % 7];
-      const first = itemsFor(tomorrow)[0];
+      const tmr = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const first = itemsFor(tomorrow, tmr)[0];
       nowCard.innerHTML = `
         <div class="now free">
           <div class="label">All done</div>
@@ -255,7 +267,7 @@
   }
 
   function loadLocal() {
-    try { const s = localStorage.getItem(STORAGE_KEY); if (s) { const p = JSON.parse(s); if (p && p.schedule) state = p; } } catch (e) {}
+    try { const s = localStorage.getItem(STORAGE_KEY); if (s) { const p = JSON.parse(s); if (p && (p.schedule || p.versions)) { state = p; window.ScheduleVersions.normalize(state); } } } catch (e) {}
   }
 
   async function fetchRemote() {
@@ -264,8 +276,9 @@
     try {
       const { data, error } = await sb.from("schedule_store").select("data").eq("id", ROW_ID).single();
       if (error) throw error;
-      if (data && data.data && data.data.schedule) {
+      if (data && data.data && (data.data.schedule || data.data.versions)) {
         state = data.data;
+        window.ScheduleVersions.normalize(state);   // in memory only; this page never writes to the database
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
         setStatus("ok", "Synced");
         render();

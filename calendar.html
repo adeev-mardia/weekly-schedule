@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="schedule-versions.js"></script>
 <style>
   :root {
     --bg: #1b1b1f; --panel: #26262b; --panel-2: #2e2e34; --hover:#313139;
@@ -76,6 +77,14 @@
   .personal { background: rgba(200,85,102,0.20);  border-left-color: var(--personal); color: #eaa9b2; }
   .admin    { background: rgba(138,107,196,0.20); border-left-color: var(--admin);    color: #cdb9ec; }
 
+  /* Schedule versions bar */
+  .versions { display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 1px solid var(--line); flex-shrink: 0; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  .versions select, .versions input { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; font-size: 13px; padding: 6px 9px; }
+  .versions input[type=text] { width: 190px; }
+  .versions select:focus, .versions input:focus { outline: none; border-color: var(--accent); }
+  .versions .live { color: #7bd88f; font-weight: 600; }
+  .versions .btn { padding: 6px 10px; font-size: 12.5px; }
+
   /* Right detail panel */
   .detail { width: 0; flex-shrink: 0; background: var(--panel); border-left: 1px solid var(--line); overflow: hidden; transition: width 0.2s ease; }
   .detail.open { width: 340px; }
@@ -128,6 +137,18 @@
     <div class="legend-item"><span class="sw" style="background:var(--work)"></span>Work</div>
     <div class="legend-item"><span class="sw" style="background:var(--personal)"></span>Personal</div>
     <div class="legend-item"><span class="sw" style="background:var(--admin)"></span>Admin</div>
+  </div>
+
+  <div class="versions">
+    <span>Version</span>
+    <select id="verSel" title="Which schedule version you're editing"></select>
+    <input type="text" id="verName" placeholder="Version name" title="Version name">
+    <span>starts</span>
+    <input type="date" id="verStart" title="The day this version takes over">
+    <span id="verInfo"></span>
+    <span class="spacer"></span>
+    <button class="btn" id="verNew" title="Copy this version into a new one"><span class="material-icons-outlined">content_copy</span> New version</button>
+    <button class="btn icon-only" id="verDel" title="Delete this version"><span class="material-icons-outlined">delete_outline</span></button>
   </div>
 
   <div class="body-row">
@@ -265,8 +286,42 @@
     ],
   };
 
+  const SV = window.ScheduleVersions;
   let state = { schedule: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)), notes: {} };
+  SV.normalize(state);
   let selected = null; // {day, idx} or "new"
+  let editingVersionId = null; // which version the grid shows; defaults to the one in use today
+
+  function currentVersion() {
+    return state.versions.find(v => v.id === editingVersionId) || SV.versionFor(state, new Date());
+  }
+  function sched() { return currentVersion().schedule; }
+
+  function fmtDate(key) {
+    if (!key) return "";
+    const [y, m, d] = key.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
+  function renderVersions() {
+    const live = SV.versionFor(state, new Date());
+    const cur = currentVersion();
+    editingVersionId = cur.id;
+    const sel = document.getElementById("verSel");
+    sel.innerHTML = state.versions.map(v =>
+      `<option value="${escapeHtml(v.id)}"${v.id === cur.id ? " selected" : ""}>${escapeHtml(v.name || "Untitled")}${v.id === live.id ? " (in use now)" : ""}</option>`).join("");
+    const nameIn = document.getElementById("verName");
+    if (document.activeElement !== nameIn) nameIn.value = cur.name || "";
+    const startIn = document.getElementById("verStart");
+    const isFirst = state.versions[0].id === cur.id;
+    startIn.value = cur.start || "";
+    startIn.disabled = isFirst && !cur.start;
+    startIn.title = startIn.disabled ? "The first version has no start date: it runs until the next one starts" : "The day this version takes over";
+    const nxt = SV.nextVersionAfter(state, new Date());
+    document.getElementById("verInfo").innerHTML = cur.id === live.id
+      ? `<span class="live">In use now</span>${nxt ? ` · switches to ${escapeHtml(nxt.name || "the next version")} on ${fmtDate(nxt.start)}` : ""}`
+      : (cur.start ? `Takes over on ${fmtDate(cur.start)}` : "Not in use");
+    document.getElementById("verDel").style.display = state.versions.length > 1 ? "" : "none";
+  }
 
   function setStatus(kind, text) {
     document.getElementById("dot").className = "dot" + (kind === "saving" ? " saving" : kind === "offline" ? " offline" : "");
@@ -274,16 +329,22 @@
   }
 
   async function loadState() {
-    try { const local = localStorage.getItem(STORAGE_KEY); if (local) state = JSON.parse(local); } catch(e) {}
+    try { const local = localStorage.getItem(STORAGE_KEY); if (local) { const p = JSON.parse(local); if (p && (p.schedule || p.versions)) { state = p; SV.normalize(state); } } } catch(e) {}
     render();
     try {
       const { data, error } = await sb.from("schedule_store").select("data").eq("id", ROW_ID).single();
       if (error) throw error;
-      if (data && data.data && data.data.schedule) { state = data.data; localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); render(); setStatus("ok","Synced"); }
+      if (data && data.data && (data.data.schedule || data.data.versions)) {
+        state = data.data;
+        const migrated = SV.normalize(state);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); render(); setStatus("ok","Synced");
+        if (migrated) await pushState();
+      }
       else { await pushState(); setStatus("ok","Synced"); }
     } catch(e) { setStatus("offline","Offline"); }
   }
   async function pushState() {
+    SV.normalize(state);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
     setStatus("saving","Saving");
     try { const { error } = await sb.from("schedule_store").upsert({ id: ROW_ID, data: state, updated_at: new Date().toISOString() }); if (error) throw error; setStatus("ok","Synced"); }
@@ -297,7 +358,8 @@
   const todayName = DAYS[(new Date().getDay()+6)%7];
 
   function render() {
-    const sched = state.schedule, notes = state.notes || {};
+    renderVersions();
+    const sched = currentVersion().schedule, notes = state.notes || {};
     const headRow = document.getElementById("dayHeadRow");
     headRow.innerHTML = '<div class="corner"></div>';
     DAYS.forEach(day => { const d=document.createElement("div"); d.className="day-head"+(day===todayName?" today":""); d.textContent=day; headRow.appendChild(d); });
@@ -345,7 +407,7 @@
   }
   function openEdit(day, idx) {
     selected = { day, idx };
-    const ev = state.schedule[day][idx];
+    const ev = sched()[day][idx];
     document.getElementById("panelTitle").textContent = "Edit event";
     document.getElementById("editIndex").value = idx; document.getElementById("editDay").value = day;
     document.getElementById("fName").value = ev.name;
@@ -371,9 +433,10 @@
     const newEv = { name, start, dur: end-start, cat };
     const editIdx = document.getElementById("editIndex").value;
     const editDay = document.getElementById("editDay").value;
-    if (editIdx !== "") state.schedule[editDay].splice(parseInt(editIdx), 1);
-    state.schedule[day].push(newEv);
-    state.schedule[day].sort((a,b)=>a.start-b.start);
+    const s = sched();
+    if (editIdx !== "") s[editDay].splice(parseInt(editIdx), 1);
+    s[day].push(newEv);
+    s[day].sort((a,b)=>a.start-b.start);
     if (!state.notes) state.notes = {};
     if (note) state.notes[name] = note; else delete state.notes[name];
     pushState(); closeDetail();
@@ -382,9 +445,34 @@
     const editIdx = document.getElementById("editIndex").value;
     const editDay = document.getElementById("editDay").value;
     if (editIdx === "") return;
-    if (confirm("Delete this event?")) { state.schedule[editDay].splice(parseInt(editIdx),1); pushState(); closeDetail(); }
+    if (confirm("Delete this event?")) { sched()[editDay].splice(parseInt(editIdx),1); pushState(); closeDetail(); }
   }
-  function resetSchedule(){ if (confirm("Reset the whole calendar to the original schedule? This erases your edits and notes.")) { state = { schedule: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)), notes: {} }; pushState(); closeDetail(); } }
+  function resetSchedule(){ if (confirm("Reset this version to the original schedule? This erases the edits in this version.")) { currentVersion().schedule = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)); pushState(); closeDetail(); } }
+
+  // Version controls
+  document.getElementById("verSel").onchange = (e) => { editingVersionId = e.target.value; closeDetail(); };
+  document.getElementById("verName").onchange = (e) => { currentVersion().name = e.target.value.trim() || "Untitled"; pushState(); render(); };
+  document.getElementById("verStart").onchange = (e) => {
+    const v = currentVersion(), val = e.target.value || null;
+    if (!val && state.versions.length > 1 && state.versions[0].id !== v.id) { alert("Pick a start date for this version."); render(); return; }
+    if (val && state.versions.some(o => o.id !== v.id && o.start === val)) { alert("Another version already starts on that day."); render(); return; }
+    v.start = val; SV.sortVersions(state); pushState(); render();
+  };
+  document.getElementById("verNew").onclick = () => {
+    const base = currentVersion();
+    const last = state.versions.reduce((m, v) => (v.start || "") > m ? v.start : m, SV.dateKey(new Date()));
+    const d = new Date(last + "T00:00:00"); d.setDate(d.getDate() + 7);
+    const v = { id: "v" + Date.now().toString(36), name: "New version", start: SV.dateKey(d), schedule: SV.copy(base.schedule) };
+    state.versions.push(v); SV.sortVersions(state); editingVersionId = v.id; pushState(); closeDetail();
+  };
+  document.getElementById("verDel").onclick = () => {
+    const v = currentVersion();
+    if (state.versions.length < 2) return;
+    if (!confirm(`Delete the version "${v.name || "Untitled"}"? Its schedule is erased.`)) return;
+    state.versions = state.versions.filter(o => o.id !== v.id);
+    if (state.versions.length && !state.versions.some(o => !o.start)) state.versions[0].start = null;
+    SV.sortVersions(state); editingVersionId = null; pushState(); closeDetail();
+  };
 
   document.getElementById("pClose").onclick = closeDetail;
   document.getElementById("pSave").onclick = saveEvent;
@@ -392,6 +480,9 @@
   document.getElementById("addBtn").onclick = () => openAdd("Monday", 9);
   document.getElementById("resetBtn").onclick = resetSchedule;
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetail(); });
+
+  // Pick up changes made elsewhere (another device, or the database edited directly) when you come back to this tab.
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !selected) loadState(); });
 
   loadState();
 </script>
