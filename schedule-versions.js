@@ -71,5 +71,29 @@
       .sort((a, b) => a.start.localeCompare(b.start))[0] || null;
   }
 
-  window.ScheduleVersions = { DAYS, DEFAULT_NEXT_START, normalize, sortVersions, versionFor, nextVersionAfter, dateKey, emptyWeek, copy };
+  // One-off overrides (table schedule_overrides): {day: "YYYY-MM-DD", start_hour, end_hour, label, cat}.
+  // Returns the plan for one date: schedule items with anything overlapping an override removed,
+  // plus the overrides themselves. Each item: {name, cat, start, end, dur, source, override}.
+  function planFor(state, when, overrides) {
+    const d = typeof when === "string" ? new Date(when + "T00:00:00") : when;
+    const key = dateKey(d);
+    const day = DAYS[(d.getDay() + 6) % 7];
+    const v = versionFor(state, d);
+    const base = ((v && v.schedule && v.schedule[day]) || [])
+      .filter(ev => ev && typeof ev.start === "number" && typeof ev.dur === "number")
+      .map(ev => ({ name: ev.name, cat: ev.cat, start: ev.start, end: ev.start + ev.dur, dur: ev.dur, source: "schedule" }));
+    const ovs = (overrides || []).filter(o => o && o.day === key)
+      .map(o => ({ name: o.label, cat: o.cat || "personal", start: Number(o.start_hour), end: Number(o.end_hour),
+                   dur: Number(o.end_hour) - Number(o.start_hour), source: "override", override: o }));
+    const displaced = [];
+    const kept = base.filter(ev => {
+      const hit = ovs.find(o => ev.start < o.end && ev.end > o.start);
+      if (hit) { displaced.push({ ...ev, by: hit.name }); return false; }
+      return true;
+    });
+    const items = kept.concat(ovs).sort((a, b) => a.start - b.start || a.end - b.end);
+    return { day, key, version: v, items, displaced };
+  }
+
+  window.ScheduleVersions = { planFor,  DAYS, DEFAULT_NEXT_START, normalize, sortVersions, versionFor, nextVersionAfter, dateKey, emptyWeek, copy };
 })();

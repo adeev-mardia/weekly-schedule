@@ -81,12 +81,37 @@
   .row.current { border-color: var(--cat, var(--accent)); background: var(--panel-2); }
   .empty { color: var(--muted); text-align: center; padding: 40px 10px; font-size: 15px; line-height: 1.5; }
 
+  .oneoff { font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--cat, var(--accent)); border: 1px solid currentColor; border-radius: 6px; padding: 1px 5px; margin-left: 6px; vertical-align: 2px; filter: brightness(1.3); }
+  .ghost { font-size: 13px; color: var(--faint); padding: 4px 4px 0; }
+
+  /* Nightly check-in */
+  [hidden] { display: none !important; }
+  .ck-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .ck-title { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+  .back { color: var(--muted); text-decoration: none; font-size: 15px; padding: 8px 0; }
+  .ck-sub { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
+  .chips { display: flex; gap: 8px; margin-bottom: 16px; }
+  .chip { flex: 1; min-height: 40px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; }
+  .chip.on { border-color: var(--accent); color: var(--text); background: var(--panel-2); }
+  .ck-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 13px; background: var(--panel); margin-bottom: 6px; }
+  .ck-row .ck-name { flex: 1; min-width: 0; }
+  .ck-row .ck-name b { display: block; font-size: 15px; font-weight: 600; }
+  .ck-row .ck-name span { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tg { min-width: 64px; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; }
+  .tg.done.on { background: rgba(123,216,143,0.18); border-color: #7bd88f; color: #a8ecb7; }
+  .tg.missed.on { background: rgba(255,107,107,0.15); border-color: var(--danger); color: #ffb0b0; }
+  .ck-row.displaced { opacity: 0.55; }
+  .ck-row.displaced .why { font-size: 12.5px; color: var(--muted); text-align: right; max-width: 140px; }
+  .save { width: 100%; min-height: 50px; margin-top: 14px; border: none; border-radius: 14px; background: var(--accent); color: #fff; font: inherit; font-size: 16px; font-weight: 700; }
+  .save:disabled { opacity: 0.5; }
+  .ck-msg { text-align: center; font-size: 14px; color: var(--muted); margin-top: 12px; min-height: 20px; }
+
   footer { margin-top: 26px; text-align: center; font-size: 12px; color: var(--faint); }
   footer a { color: var(--muted); text-decoration: none; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="mainView">
   <header>
     <div>
       <div class="date-day" id="dayName">Today</div>
@@ -104,7 +129,22 @@
   <h2 id="restTitle">Today</h2>
   <div class="list" id="list"></div>
 
-  <footer><a href="calendar.html">Open full week</a></footer>
+  <footer><a href="#checkin">Check in on today</a> · <a href="calendar.html">Open full week</a></footer>
+</div>
+
+<div class="wrap" id="checkinView" hidden>
+  <div class="ck-head">
+    <div class="ck-title">Check-in</div>
+    <a class="back" href="#">Done</a>
+  </div>
+  <div class="ck-sub" id="ckSub"></div>
+  <div class="chips">
+    <button class="chip" id="ckToday">Today</button>
+    <button class="chip" id="ckYesterday">Yesterday</button>
+  </div>
+  <div id="ckList"></div>
+  <button class="save" id="ckSave">Save</button>
+  <div class="ck-msg" id="ckMsg"></div>
 </div>
 
 <script>
@@ -119,8 +159,11 @@
   let sb = null;
   try { if (window.supabase) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY); } catch (e) {}
 
-  let state = null;     // { schedule: {Monday:[...]}, notes: {} }
+  let state = null;     // { versions: [...], schedule: {...}, notes: {} }
+  let overrides = [];   // one-off plans for single dates (table schedule_overrides)
   let lastFetch = 0;
+  const OVERRIDES_KEY = "adeev_overrides_v1";
+  const SV = window.ScheduleVersions;
 
   function setStatus(kind, text) {
     document.getElementById("dot").className = "dot" + (kind === "saving" ? " saving" : kind === "offline" ? " offline" : "");
@@ -154,15 +197,11 @@
     return { now, day, hour };
   }
 
-  // Activities for a weekday, from the schedule version in use on that date.
+  // Activities for a date: the schedule version in use that day, with any one-off plans applied.
   function itemsFor(day, date) {
-    const v = state ? window.ScheduleVersions.versionFor(state, date) : null;
-    const list = (v && v.schedule && v.schedule[day]) || [];
-    return list
-      .filter(ev => ev && typeof ev.start === "number" && typeof ev.dur === "number")
-      .map(ev => ({ ...ev, end: ev.start + ev.dur }))
-      .sort((a, b) => a.start - b.start);
+    return state ? SV.planFor(state, date, overrides).items : [];
   }
+  const tag = (ev) => ev.source === "override" ? `<span class="oneoff">one-off</span>` : "";
 
   function render() {
     const { now, day, hour } = todayInfo();
@@ -203,7 +242,7 @@
       const note = notes[current.name] && notes[current.name].trim();
       nowCard.innerHTML = `
         <div class="now" style="--cat:${catVar(current.cat)}">
-          <div class="label">Now · ${esc(current.cat || "")}</div>
+          <div class="label">Now · ${current.source === "override" ? "one-off plan" : esc(current.cat || "")}</div>
           <div class="name">${esc(current.name)}</div>
           <div class="times">${fmt(current.start)} – ${fmt(current.end)}</div>
           <div class="left">${left(total - gone)}</div>
@@ -246,7 +285,7 @@
       nextCard.innerHTML = `
         <div class="next" style="--cat:${catVar(next.cat)}">
           <div class="stripe"></div>
-          <div><div class="tag">Up next</div><div class="nname">${esc(next.name)}</div></div>
+          <div><div class="tag">Up next</div><div class="nname">${esc(next.name)}${tag(next)}</div></div>
           <div class="ntime"><b>${fmt(next.start)}</b>in ${dur(next.start - hour).replace(/^0 min$/, "under a minute")}</div>
         </div>`;
     } else {
@@ -260,13 +299,16 @@
       return `<div class="row ${cls}" style="--cat:${catVar(ev.cat)}">
         <div class="stripe"></div>
         <div class="rtime">${fmt(ev.start)}</div>
-        <div class="rname">${esc(ev.name)}</div>
+        <div class="rname">${esc(ev.name)}${tag(ev)}</div>
         <div class="rdur">${dur(ev.dur)}</div>
       </div>`;
     }).join("");
+    const gone = SV.planFor(state, now, overrides).displaced;
+    if (gone.length) list.insertAdjacentHTML("beforeend", `<div class="ghost">Moved out by today's one-off plans: ${gone.map(g => esc(g.name)).join(", ")}</div>`);
   }
 
   function loadLocal() {
+    try { const o = JSON.parse(localStorage.getItem(OVERRIDES_KEY) || "[]"); if (Array.isArray(o)) overrides = o; } catch (e) {}
     try { const s = localStorage.getItem(STORAGE_KEY); if (s) { const p = JSON.parse(s); if (p && (p.schedule || p.versions)) { state = p; window.ScheduleVersions.normalize(state); } } } catch (e) {}
   }
 
@@ -284,6 +326,14 @@
         render();
       } else {
         setStatus("offline", "No schedule found");
+      }
+      // One-off plans from yesterday onwards.
+      const y = new Date(); y.setDate(y.getDate() - 1);
+      const ov = await sb.from("schedule_overrides").select("id,day,start_hour,end_hour,label,cat").gte("day", SV.dateKey(y)).order("day").limit(200);
+      if (!ov.error && Array.isArray(ov.data)) {
+        overrides = ov.data;
+        try { localStorage.setItem(OVERRIDES_KEY, JSON.stringify(overrides)); } catch (e) {}
+        render(); if (!checkinView.hidden) renderCheckin();
       }
     } catch (e) {
       setStatus("offline", state ? "Offline · saved copy" : "Offline");
@@ -307,7 +357,113 @@
   });
   window.addEventListener("online", fetchRemote);
 
+  // ---------- Nightly check-in (open with today.html#checkin) ----------
+  const mainView = document.getElementById("mainView");
+  const checkinView = document.getElementById("checkinView");
+  let ckDate = null;      // Date being checked in
+  let ckMarks = {};       // key -> "done" | "missed"
+  let ckLoadedFor = null;
+  const ckKey = (ev) => `${ev.name}@${ev.start}`;
+
+  function defaultCheckinDate() {
+    const n = new Date();
+    const d = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+    if (n.getHours() < 5) d.setDate(d.getDate() - 1);   // just after midnight still counts as last night
+    return d;
+  }
+  function setCkDate(d) { ckDate = d; ckMarks = {}; ckLoadedFor = null; renderCheckin(); loadCheckin(); }
+
+  async function loadCheckin() {
+    if (!sb || !ckDate) return;
+    const key = SV.dateKey(ckDate);
+    try {
+      const { data, error } = await sb.from("activity_checkins").select("activity,start_hour,status").eq("day", key);
+      if (error) throw error;
+      if (SV.dateKey(ckDate) !== key) return;
+      (data || []).forEach(r => { if (r.status === "done" || r.status === "missed") { const k = `${r.activity}@${Number(r.start_hour)}`; ckMarks[k] = r.status; } });
+      ckLoadedFor = key;
+      document.getElementById("ckMsg").textContent = data && data.length ? "You already checked in for this day. Change anything and save again." : "";
+      renderCheckin();
+    } catch (e) { document.getElementById("ckMsg").textContent = "Offline: you can mark things now and save once you're back online."; }
+  }
+
+  function renderCheckin() {
+    if (!ckDate) return;
+    const todayKey = SV.dateKey(new Date());
+    const key = SV.dateKey(ckDate);
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    document.getElementById("ckToday").classList.toggle("on", key === todayKey);
+    document.getElementById("ckYesterday").classList.toggle("on", key === SV.dateKey(y));
+    document.getElementById("ckSub").textContent = ckDate.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) + " · what did you get done?";
+    const list = document.getElementById("ckList");
+    if (!state) { list.innerHTML = `<div class="empty">Loading your schedule…</div>`; return; }
+    const plan = SV.planFor(state, ckDate, overrides);
+    // One-off plans (outings) start as done; tap Missed if you didn't go.
+    plan.items.forEach(ev => { if (ev.source === "override" && !(ckKey(ev) in ckMarks)) ckMarks[ckKey(ev)] = "done"; });
+    const rows = plan.items.map(ev => {
+      const k = ckKey(ev), m = ckMarks[k];
+      return `<div class="ck-row" style="--cat:${catVar(ev.cat)}">
+        <div class="stripe"></div>
+        <div class="ck-name"><b>${esc(ev.name)}${tag(ev)}</b><span>${fmt(ev.start)} – ${fmt(ev.end)}</span></div>
+        <button class="tg done${m === "done" ? " on" : ""}" data-k="${esc(k)}" data-s="done">Done</button>
+        <button class="tg missed${m === "missed" ? " on" : ""}" data-k="${esc(k)}" data-s="missed">Missed</button>
+      </div>`;
+    });
+    const gone = plan.displaced.map(ev => `<div class="ck-row displaced" style="--cat:${catVar(ev.cat)}">
+        <div class="stripe"></div>
+        <div class="ck-name"><b>${esc(ev.name)}</b><span>${fmt(ev.start)} – ${fmt(ev.end)}</span></div>
+        <div class="why">Replaced by ${esc(ev.by)}</div>
+      </div>`);
+    list.innerHTML = rows.concat(gone).join("") || `<div class="empty">Nothing was planned for this day.</div>`;
+    list.querySelectorAll(".tg").forEach(b => b.onclick = () => {
+      const k = b.dataset.k; ckMarks[k] = ckMarks[k] === b.dataset.s ? undefined : b.dataset.s;
+      if (!ckMarks[k]) ckMarks[k] = null;
+      renderCheckin();
+    });
+    const unmarked = plan.items.filter(ev => !ckMarks[ckKey(ev)]).length;   // null = cleared by you
+    const btn = document.getElementById("ckSave");
+    btn.disabled = !plan.items.length && !plan.displaced.length;
+    btn.textContent = unmarked && plan.items.length ? `Save (${unmarked} not marked count as missed)` : "Save";
+  }
+
+  async function saveCheckin() {
+    const msg = document.getElementById("ckMsg");
+    if (!sb || !state || !ckDate) { msg.textContent = "Can't reach your schedule database right now. Try again in a bit."; return; }
+    const plan = SV.planFor(state, ckDate, overrides);
+    const day = SV.dateKey(ckDate);
+    const rows = plan.items.map(ev => ({ day, activity: ev.name, cat: ev.cat || null, start_hour: ev.start, end_hour: ev.end,
+        status: ckMarks[ckKey(ev)] || "missed", source: ev.source, updated_at: new Date().toISOString() }))
+      .concat(plan.displaced.map(ev => ({ day, activity: ev.name, cat: ev.cat || null, start_hour: ev.start, end_hour: ev.end,
+        status: "displaced", source: "schedule", updated_at: new Date().toISOString() })));
+    if (!rows.length) return;
+    const btn = document.getElementById("ckSave");
+    btn.disabled = true; msg.textContent = "Saving…";
+    try {
+      const { error } = await sb.from("activity_checkins").upsert(rows, { onConflict: "day,activity,start_hour" });
+      if (error) throw error;
+      plan.items.forEach(ev => { if (!ckMarks[ckKey(ev)]) ckMarks[ckKey(ev)] = "missed"; });
+      const done = rows.filter(r => r.status === "done").length;
+      msg.textContent = `Saved: ${done} of ${plan.items.length} done.`;
+      renderCheckin();
+    } catch (e) {
+      msg.textContent = "Couldn't save. Check your connection and tap Save again.";
+    }
+    btn.disabled = false;
+  }
+
+  document.getElementById("ckToday").onclick = () => { const n = new Date(); setCkDate(new Date(n.getFullYear(), n.getMonth(), n.getDate())); };
+  document.getElementById("ckYesterday").onclick = () => { const n = new Date(); setCkDate(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1)); };
+  document.getElementById("ckSave").onclick = saveCheckin;
+
+  function route() {
+    const ck = location.hash === "#checkin";
+    checkinView.hidden = !ck; mainView.hidden = ck;
+    if (ck) { setCkDate(defaultCheckinDate()); window.scrollTo(0, 0); } else render();
+  }
+  window.addEventListener("hashchange", route);
+
   loadLocal();
+  route();
   render();
   if (state) setStatus("saving", "Updating");
   fetchRemote();

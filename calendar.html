@@ -75,6 +75,8 @@
   .learning { background: rgba(58,147,181,0.20);  border-left-color: var(--learning); color: #9ed4e8; }
   .work     { background: rgba(63,157,90,0.20);   border-left-color: var(--work);     color: #a5e0b5; }
   .personal { background: rgba(200,85,102,0.20);  border-left-color: var(--personal); color: #eaa9b2; }
+  .event.override { background: repeating-linear-gradient(135deg, rgba(124,140,255,0.22) 0 6px, rgba(124,140,255,0.12) 6px 12px); border-left-color: var(--accent); color: #c9d0ff; z-index: 5; cursor: default; }
+  .event.dimmed { opacity: 0.35; }
   .admin    { background: rgba(138,107,196,0.20); border-left-color: var(--admin);    color: #cdb9ec; }
 
   /* Schedule versions bar */
@@ -126,6 +128,7 @@
     <span class="spacer"></span>
     <span id="status"><span class="dot" id="dot"></span><span id="statusText">…</span></span>
     <button class="btn" id="addBtn"><span class="material-icons-outlined">add</span> Add event</button>
+    <a class="btn" href="today.html#checkin"><span class="material-icons-outlined">task_alt</span> Check-in</a>
     <button class="btn icon-only" id="resetBtn" title="Reset to default"><span class="material-icons-outlined">restart_alt</span></button>
     <a class="btn" href="todo.html"><span class="material-icons-outlined">checklist</span> Tasks</a>
     <a class="btn icon-only" href="index.html" title="Home"><span class="material-icons-outlined">home</span></a>
@@ -292,6 +295,22 @@
   let selected = null; // {day, idx} or "new"
   let editingVersionId = null; // which version the grid shows; defaults to the one in use today
 
+  // One-off plans for this week (table schedule_overrides), shown on the version in use now.
+  let weekOverrides = [];
+  function weekDates() {
+    const n = new Date(); const mon = new Date(n.getFullYear(), n.getMonth(), n.getDate() - ((n.getDay() + 6) % 7));
+    return DAYS.map((_, i) => new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i));
+  }
+  async function loadOverrides() {
+    try {
+      const w = weekDates();
+      const { data, error } = await sb.from("schedule_overrides").select("id,day,start_hour,end_hour,label,cat")
+        .gte("day", SV.dateKey(w[0])).lte("day", SV.dateKey(w[6])).order("day");
+      if (error) throw error;
+      weekOverrides = data || []; render();
+    } catch (e) {}
+  }
+
   function currentVersion() {
     return state.versions.find(v => v.id === editingVersionId) || SV.versionFor(state, new Date());
   }
@@ -370,19 +389,34 @@
     for (let i=0;i<halfSlots;i++){ const tm=(START_HOUR*60)+i*30; const lbl=document.createElement("div"); lbl.className="time-label"+((tm%60)!==0?" half":""); lbl.textContent=fmt(tm/60); gutter.appendChild(lbl); }
     body.appendChild(gutter);
 
-    DAYS.forEach(day => {
+    const showOv = currentVersion().id === SV.versionFor(state, new Date()).id;
+    const wk = weekDates();
+    DAYS.forEach((day, di) => {
       const col = document.createElement("div"); col.className = "day-col";
+      const dayOv = showOv ? weekOverrides.filter(o => o.day === SV.dateKey(wk[di])) : [];
       for (let i=0;i<halfSlots;i++){ const tm=(START_HOUR*60)+i*30; const line=document.createElement("div"); line.className="half-line"+((tm%60===0)?" hour":""); const sh=tm/60; line.onclick=()=>openAdd(day,sh); col.appendChild(line); }
       (sched[day]||[]).forEach((ev, idx) => {
         const el = document.createElement("div");
         const isSel = selected && selected!=="new" && selected.day===day && selected.idx===idx;
-        el.className = `event ${ev.cat}` + (isSel ? " selected" : "");
+        const hidden = dayOv.some(o => ev.start < Number(o.end_hour) && ev.start + ev.dur > Number(o.start_hour));
+        el.className = `event ${ev.cat}` + (isSel ? " selected" : "") + (hidden ? " dimmed" : "");
         el.style.top = ((ev.start-START_HOUR)*2*HALF_PX)+"px";
         el.style.height = Math.max(ev.dur*2*HALF_PX-3, 15)+"px";
         const hasNote = notes[ev.name] && notes[ev.name].trim();
         el.innerHTML = `${hasNote?'<span class="note-ind"><span class="material-icons-outlined">notes</span></span>':''}<div class="title">${escapeHtml(ev.name)}</div><div class="time">${fmt(ev.start)} – ${fmt(ev.start+ev.dur)}</div>`;
         if (hasNote) el.title = notes[ev.name];
         el.onclick = (e) => { e.stopPropagation(); openEdit(day, idx); };
+        col.appendChild(el);
+      });
+      dayOv.forEach(o => {
+        const st = Number(o.start_hour), en = Number(o.end_hour);
+        const el = document.createElement("div");
+        el.className = "event override";
+        el.style.top = ((st - START_HOUR) * 2 * HALF_PX) + "px";
+        el.style.height = Math.max((en - st) * 2 * HALF_PX - 3, 15) + "px";
+        el.title = `One-off plan for ${wk[di].toLocaleDateString(undefined, { day: "numeric", month: "short" })} only. The faded activities are skipped that day.`;
+        el.innerHTML = `<div class="title">${escapeHtml(o.label)}</div><div class="time">${fmt(st)} – ${fmt(en)} · this ${day} only</div>`;
+        el.onclick = (e) => e.stopPropagation();
         col.appendChild(el);
       });
       body.appendChild(col);
@@ -482,9 +516,10 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetail(); });
 
   // Pick up changes made elsewhere (another device, or the database edited directly) when you come back to this tab.
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !selected) loadState(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !selected) { loadState(); loadOverrides(); } });
 
   loadState();
+  loadOverrides();
 </script>
 </body>
 </html>
