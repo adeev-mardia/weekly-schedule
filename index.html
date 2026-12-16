@@ -44,6 +44,7 @@
     transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
     display: block;
   }
+  .card.wide { grid-column: 1 / -1; }
   .card:hover { transform: translateY(-3px); border-color: var(--accent); background: var(--panel-2); }
   .icon-box {
     width: 52px; height: 52px; border-radius: 12px;
@@ -66,6 +67,18 @@
     <h1>Planner</h1>
     <p class="sub">Your weekly schedule and one-off tasks, in one place.</p>
     <div class="cards">
+      <a class="card wide" href="today.html">
+        <div class="icon-box"><span class="material-icons-outlined">schedule</span></div>
+        <h2>Today</h2>
+        <p>Just today's plan, with what you should be doing right now. Add it to your phone's home screen.</p>
+        <span class="go">Open <span class="material-icons-outlined">arrow_forward</span></span>
+      </a>
+      <a class="card wide" href="today.html#checkin">
+        <div class="icon-box"><span class="material-icons-outlined">task_alt</span></div>
+        <h2>Nightly check-in</h2>
+        <p>Mark what you got done today and what you missed.</p>
+        <span class="go">Open <span class="material-icons-outlined">arrow_forward</span></span>
+      </a>
       <a class="card" href="calendar.html">
         <div class="icon-box"><span class="material-icons-outlined">calendar_view_week</span></div>
         <h2>Weekly Schedule</h2>

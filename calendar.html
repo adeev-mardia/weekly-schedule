@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="schedule-versions.js"></script>
 <style>
   :root {
     --bg: #1b1b1f; --panel: #26262b; --panel-2: #2e2e34; --hover:#313139;
@@ -19,7 +20,7 @@
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { height: 100%; }
   body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
-  .app { display: flex; flex-direction: column; height: 100vh; }
+  .app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 
   .topbar { display: flex; align-items: center; gap: 14px; padding: 16px 24px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
   .topbar h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
@@ -74,7 +75,44 @@
   .learning { background: rgba(58,147,181,0.20);  border-left-color: var(--learning); color: #9ed4e8; }
   .work     { background: rgba(63,157,90,0.20);   border-left-color: var(--work);     color: #a5e0b5; }
   .personal { background: rgba(200,85,102,0.20);  border-left-color: var(--personal); color: #eaa9b2; }
+  .event.override { background: repeating-linear-gradient(135deg, rgba(124,140,255,0.22) 0 6px, rgba(124,140,255,0.12) 6px 12px); border-left-color: var(--accent); color: #c9d0ff; z-index: 5; cursor: default; }
+  .event.dimmed { opacity: 0.35; }
   .admin    { background: rgba(138,107,196,0.20); border-left-color: var(--admin);    color: #cdb9ec; }
+  .event.weekonly { box-shadow: inset 0 0 0 1px rgba(255,206,84,0.7); }
+  .wk-tag { color: #ffce54; font-weight: 600; }
+  .event.ghost { background: transparent; border: 1px dashed var(--faint); border-left: 3px dashed var(--faint); color: var(--faint); z-index: 1; }
+  .event.ghost .title { text-decoration: line-through; font-weight: 500; }
+  .mark { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ffce54; vertical-align: middle; }
+
+  /* Week bar */
+  .weekbar { display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 1px solid var(--line); flex-shrink: 0; flex-wrap: wrap; }
+  .weekbar .wk-title { display: flex; flex-direction: column; min-width: 150px; }
+  .weekbar .wk-title b { font-size: 15px; }
+  .weekbar .wk-title span { font-size: 11.5px; color: var(--muted); }
+  .weekbar .btn { padding: 6px 10px; font-size: 12.5px; }
+  #wkBadge { font-size: 12.5px; color: var(--faint); }
+  .weekbar.changed { background: rgba(255,206,84,0.07); }
+  .weekbar.changed #wkBadge { color: #ffce54; font-weight: 600; }
+  .day-head-row.strip { display: flex; gap: 4px; padding: 6px 8px; overflow-x: auto; }
+  .chip { flex: 1; min-width: 40px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0; border-radius: 9px;
+          background: none; border: 1px solid transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; position: relative; }
+  .chip b { font-size: 15px; color: var(--text); }
+  .chip.today span, .chip.today b { color: var(--accent); }
+  .chip.on { background: var(--panel-2); border-color: var(--accent); }
+  .chip .mark { position: absolute; top: 4px; right: 6px; width: 6px; height: 6px; }
+
+  /* "This week only / Every week" switch */
+  .seg { display: flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; padding: 8px 6px; border: none; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .seg button.on { background: var(--accent); color: #fff; }
+
+  /* Schedule versions bar */
+  .versions { display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 1px solid var(--line); flex-shrink: 0; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  .versions select, .versions input { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; font-size: 13px; padding: 6px 9px; }
+  .versions input[type=text] { width: 190px; }
+  .versions select:focus, .versions input:focus { outline: none; border-color: var(--accent); }
+  .versions .live { color: #7bd88f; font-weight: 600; }
+  .versions .btn { padding: 6px 10px; font-size: 12.5px; }
 
   /* Right detail panel */
   .detail { width: 0; flex-shrink: 0; background: var(--panel); border-left: 1px solid var(--line); overflow: hidden; transition: width 0.2s ease; }
@@ -107,6 +145,17 @@
     .detail.open { width: 100%; position: fixed; right: 0; top: 0; bottom: 0; z-index: 60; }
     .detail-inner { width: 100%; }
     :root { --time-col: 46px; }
+    .topbar { padding: 10px 12px; gap: 8px; flex-wrap: wrap; }
+    .topbar h1 { font-size: 17px; }
+    .topbar .lbl { display: none; }
+    .topbar .btn { padding: 8px; }
+    .legend { display: none; }
+    .versions { padding: 8px 12px; gap: 6px; font-size: 12px; }
+    .versions input[type=text] { width: 130px; }
+    .weekbar { padding: 8px 12px; gap: 6px; }
+    .weekbar .wk-title { min-width: 0; flex: 1; }
+    #wkBadge { order: 9; width: 100%; font-size: 12px; }
+    .event { font-size: 12.5px; }
   }
 </style>
 </head>
@@ -116,9 +165,10 @@
     <h1>Weekly Schedule</h1>
     <span class="spacer"></span>
     <span id="status"><span class="dot" id="dot"></span><span id="statusText">…</span></span>
-    <button class="btn" id="addBtn"><span class="material-icons-outlined">add</span> Add event</button>
-    <button class="btn icon-only" id="resetBtn" title="Reset to default"><span class="material-icons-outlined">restart_alt</span></button>
-    <a class="btn" href="todo.html"><span class="material-icons-outlined">checklist</span> Tasks</a>
+    <button class="btn" id="addBtn"><span class="material-icons-outlined">add</span><span class="lbl"> Add event</span></button>
+    <a class="btn" href="today.html#checkin"><span class="material-icons-outlined">task_alt</span><span class="lbl"> Check-in</span></a>
+    <button class="btn icon-only" id="resetBtn" title="Reset this version to the original schedule (every week)"><span class="material-icons-outlined">restart_alt</span></button>
+    <a class="btn" href="todo.html"><span class="material-icons-outlined">checklist</span><span class="lbl"> Tasks</span></a>
     <a class="btn icon-only" href="index.html" title="Home"><span class="material-icons-outlined">home</span></a>
   </div>
 
@@ -128,6 +178,28 @@
     <div class="legend-item"><span class="sw" style="background:var(--work)"></span>Work</div>
     <div class="legend-item"><span class="sw" style="background:var(--personal)"></span>Personal</div>
     <div class="legend-item"><span class="sw" style="background:var(--admin)"></span>Admin</div>
+  </div>
+
+  <div class="versions">
+    <span>Version</span>
+    <select id="verSel" title="Which schedule version you're editing"></select>
+    <input type="text" id="verName" placeholder="Version name" title="Version name">
+    <span>starts</span>
+    <input type="date" id="verStart" title="The day this version takes over">
+    <span id="verInfo"></span>
+    <span class="spacer"></span>
+    <button class="btn" id="verNew" title="Copy this version into a new one"><span class="material-icons-outlined">content_copy</span> New version</button>
+    <button class="btn icon-only" id="verDel" title="Delete this version"><span class="material-icons-outlined">delete_outline</span></button>
+  </div>
+
+  <div class="weekbar" id="weekbar">
+    <button class="btn icon-only" id="wkPrev" title="Previous week"><span class="material-icons-outlined">chevron_left</span></button>
+    <div class="wk-title"><b id="wkLabel"></b><span id="wkSub"></span></div>
+    <button class="btn icon-only" id="wkNext" title="Next week"><span class="material-icons-outlined">chevron_right</span></button>
+    <button class="btn" id="wkToday">This week</button>
+    <span id="wkBadge"></span>
+    <span class="spacer"></span>
+    <button class="btn" id="wkReset" title="Undo every change made just for this week"><span class="material-icons-outlined">undo</span> Reset this week</button>
   </div>
 
   <div class="body-row">
@@ -142,10 +214,13 @@
           <h2 id="panelTitle">Edit event</h2>
           <button class="close-x" id="pClose"><span class="material-icons-outlined">close</span></button>
         </div>
-        <input type="hidden" id="editIndex"><input type="hidden" id="editDay">
+        <div class="field"><label>Change applies to</label>
+          <div class="seg" id="scopeSeg"><button type="button" data-scope="week">This week only</button><button type="button" data-scope="all">Every week</button></div>
+          <div class="note-hint" id="scopeHint"></div>
+        </div>
         <div class="field"><label>Event name</label><input type="text" id="fName" placeholder="e.g. Gym"></div>
         <div class="field"><label>Day</label>
-          <select id="fDay"><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Friday</option><option>Saturday</option><option>Sunday</option></select>
+          <select id="fDay"></select>
         </div>
         <div class="row2">
           <div class="field"><label>Start</label><input type="time" id="fStart" step="900" value="09:00"></div>
@@ -160,8 +235,8 @@
           <div class="note-hint"><span class="material-icons-outlined">sync</span>Shared across every event with the same name.</div>
         </div>
         <div class="panel-actions">
-          <button class="btn2 btn-del" id="pDelete"><span class="material-icons-outlined">delete_outline</span> Delete</button>
-          <button class="btn2 btn-save" id="pSave"><span class="material-icons-outlined">check</span> Save</button>
+          <button class="btn2 btn-del" id="pDelete"><span class="material-icons-outlined">delete_outline</span> <span id="pDeleteLbl">Delete</span></button>
+          <button class="btn2 btn-save" id="pSave"><span class="material-icons-outlined">check</span> <span id="pSaveLbl">Save</span></button>
         </div>
       </div>
     </div>
@@ -265,8 +340,101 @@
     ],
   };
 
+  const SV = window.ScheduleVersions;
   let state = { schedule: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)), notes: {} };
-  let selected = null; // {day, idx} or "new"
+  SV.normalize(state);
+  let selected = null;           // the event open in the panel: {date, day, source, ev, addedIndex} or "new"
+  let editingVersionId = null;   // the version shown in the versions bar
+  let weekStart = SV.mondayOf(new Date());
+  let mobileDay = (new Date().getDay() + 6) % 7;
+  let scope = "week";            // "week" = this week only, "all" = every week
+  const narrowMQ = window.matchMedia ? window.matchMedia("(max-width: 720px)") : { matches: false, addListener() {} };
+
+  // One-off plans for the week on screen (table schedule_overrides).
+  let weekOverrides = [];
+  function weekDates() { return DAYS.map((_, i) => SV.addDays(weekStart, i)); }
+  async function loadOverrides() {
+    const w = weekDates(), from = SV.dateKey(w[0]), to = SV.dateKey(w[6]);
+    try {
+      const { data, error } = await sb.from("schedule_overrides").select("id,day,start_hour,end_hour,label,cat")
+        .gte("day", from).lte("day", to).order("day");
+      if (error) throw error;
+      if (SV.dateKey(weekDates()[0]) !== from) return;   // moved to another week meanwhile
+      weekOverrides = data || []; render();
+    } catch (e) {}
+  }
+
+  function currentVersion() {
+    return state.versions.find(v => v.id === editingVersionId) || SV.versionFor(state, weekStart);
+  }
+  function sched() { return currentVersion().schedule; }
+
+  function fmtDate(key) {
+    if (!key) return "";
+    const [y, m, d] = key.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
+  const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const shortDate = (d) => `${d.getDate()} ${MON[d.getMonth()]}`;
+  function renderVersions() {
+    const live = SV.versionFor(state, new Date());
+    const cur = currentVersion();
+    editingVersionId = cur.id;
+    const sel = document.getElementById("verSel");
+    sel.innerHTML = state.versions.map(v =>
+      `<option value="${escapeHtml(v.id)}"${v.id === cur.id ? " selected" : ""}>${escapeHtml(v.name || "Untitled")}${v.id === live.id ? " (in use now)" : ""}</option>`).join("");
+    const nameIn = document.getElementById("verName");
+    if (document.activeElement !== nameIn) nameIn.value = cur.name || "";
+    const startIn = document.getElementById("verStart");
+    const isFirst = state.versions[0].id === cur.id;
+    startIn.value = cur.start || "";
+    startIn.disabled = isFirst && !cur.start;
+    startIn.title = startIn.disabled ? "The first version has no start date: it runs until the next one starts" : "The day this version takes over";
+    const nxt = SV.nextVersionAfter(state, new Date());
+    document.getElementById("verInfo").innerHTML = cur.id === live.id
+      ? `<span class="live">In use now</span>${nxt ? ` · switches to ${escapeHtml(nxt.name || "the next version")} on ${fmtDate(nxt.start)}` : ""}`
+      : (cur.start ? `Takes over on ${fmtDate(cur.start)}` : "Not in use");
+    document.getElementById("verDel").style.display = state.versions.length > 1 ? "" : "none";
+  }
+
+  // ---- Week navigation ----
+  function weeksFromNow() { return Math.round((weekStart - SV.mondayOf(new Date())) / (7 * 864e5)); }
+  function setWeek(d) {
+    weekStart = SV.mondayOf(d);
+    const inWeek = new Set(weekDates().map(x => SV.versionFor(state, x).id));
+    if (!inWeek.has(editingVersionId)) editingVersionId = SV.versionFor(state, weekStart).id;
+    weekOverrides = [];
+    if (selected) { selected = null; detail.classList.remove("open"); }
+    render(); loadOverrides();
+  }
+  // What this week changes: counts for the banner.
+  function weekSummary() {
+    const w = SV.weekEntry(state, weekStart, false);
+    if (!w) return null;
+    const changed = w.added.filter(a => a.was).length, added = w.added.length - changed;
+    const removed = w.removed.filter(r => !w.added.some(a => a.was && SV.sameEv(a.was, r.day, r.name, r.start))).length;
+    if (!changed && !added && !removed) return null;
+    const parts = [];
+    if (added) parts.push(`${added} added`);
+    if (changed) parts.push(`${changed} changed`);
+    if (removed) parts.push(`${removed} removed`);
+    return parts.join(", ");
+  }
+  function renderWeekBar() {
+    const w = weekDates(), n = weeksFromNow();
+    const sameMonth = w[0].getMonth() === w[6].getMonth();
+    document.getElementById("wkLabel").textContent = sameMonth
+      ? `${w[0].getDate()} – ${shortDate(w[6])}` : `${shortDate(w[0])} – ${shortDate(w[6])}`;
+    const rel = n === 0 ? "This week" : n === 1 ? "Next week" : n === -1 ? "Last week" : n > 0 ? `In ${n} weeks` : `${-n} weeks ago`;
+    const vers = [...new Set(w.map(d => SV.versionFor(state, d)))];
+    document.getElementById("wkSub").textContent = `${rel} · ${vers.map(v => v.name || "Untitled").join(" → ")}`;
+    document.getElementById("wkToday").style.display = n === 0 ? "none" : "";
+    const sum = weekSummary();
+    const bar = document.getElementById("weekbar");
+    bar.classList.toggle("changed", !!sum);
+    document.getElementById("wkBadge").textContent = sum ? `This week has its own changes: ${sum}` : "Normal week: no changes just for this week";
+    document.getElementById("wkReset").style.display = sum ? "" : "none";
+  }
 
   function setStatus(kind, text) {
     document.getElementById("dot").className = "dot" + (kind === "saving" ? " saving" : kind === "offline" ? " offline" : "");
@@ -274,16 +442,23 @@
   }
 
   async function loadState() {
-    try { const local = localStorage.getItem(STORAGE_KEY); if (local) state = JSON.parse(local); } catch(e) {}
+    try { const local = localStorage.getItem(STORAGE_KEY); if (local) { const p = JSON.parse(local); if (p && (p.schedule || p.versions)) { state = p; SV.normalize(state); } } } catch(e) {}
     render();
     try {
       const { data, error } = await sb.from("schedule_store").select("data").eq("id", ROW_ID).single();
       if (error) throw error;
-      if (data && data.data && data.data.schedule) { state = data.data; localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); render(); setStatus("ok","Synced"); }
+      if (data && data.data && (data.data.schedule || data.data.versions)) {
+        state = data.data;
+        const migrated = SV.normalize(state);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); render(); setStatus("ok","Synced");
+        if (migrated) await pushState();
+      }
       else { await pushState(); setStatus("ok","Synced"); }
     } catch(e) { setStatus("offline","Offline"); }
   }
   async function pushState() {
+    SV.pruneWeeks(state);
+    SV.normalize(state);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
     setStatus("saving","Saving");
     try { const { error } = await sb.from("schedule_store").upsert({ id: ROW_ID, data: state, updated_at: new Date().toISOString() }); if (error) throw error; setStatus("ok","Synced"); }
@@ -294,70 +469,154 @@
   function hoursToHHMM(h){ const hh=Math.floor(h), mm=Math.round((h-hh)*60); return `${hh.toString().padStart(2,"0")}:${mm.toString().padStart(2,"0")}`; }
   function hhmmToHours(s){ const [h,m]=s.split(":").map(Number); return h+m/60; }
   function escapeHtml(s){ return (s||"").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-  const todayName = DAYS[(new Date().getDay()+6)%7];
+  const isSel = (date, ev) => selected && selected !== "new" && selected.key === SV.dateKey(date)
+    && selected.ev.name === ev.name && selected.ev.start === ev.start && selected.source === ev.source;
 
   function render() {
-    const sched = state.schedule, notes = state.notes || {};
+    renderVersions();
+    renderWeekBar();
+    const notes = state.notes || {};
+    const narrow = narrowMQ.matches;
+    const w = weekDates(), todayKey = SV.dateKey(new Date());
+    const wk = SV.weekEntry(state, weekStart, false);
+    const dayChanged = (day) => !!wk && (wk.added.some(a => a.day === day) || wk.removed.some(r => r.day === day));
+    const shown = narrow ? [mobileDay] : DAYS.map((_, i) => i);
+
     const headRow = document.getElementById("dayHeadRow");
-    headRow.innerHTML = '<div class="corner"></div>';
-    DAYS.forEach(day => { const d=document.createElement("div"); d.className="day-head"+(day===todayName?" today":""); d.textContent=day; headRow.appendChild(d); });
+    headRow.className = "day-head-row" + (narrow ? " strip" : "");
+    if (narrow) {
+      headRow.innerHTML = DAYS.map((day, i) => `<button class="chip${i === mobileDay ? " on" : ""}${SV.dateKey(w[i]) === todayKey ? " today" : ""}" data-i="${i}">
+        <span>${day.slice(0, 3)}</span><b>${w[i].getDate()}</b>${dayChanged(day) ? '<i class="mark"></i>' : ""}</button>`).join("");
+      headRow.querySelectorAll(".chip").forEach(b => b.onclick = () => { mobileDay = Number(b.dataset.i); render(); });
+    } else {
+      headRow.innerHTML = '<div class="corner"></div>' + DAYS.map((day, i) =>
+        `<div class="day-head${SV.dateKey(w[i]) === todayKey ? " today" : ""}">${day.slice(0, 3)} ${w[i].getDate()}${dayChanged(day) ? ' <i class="mark" title="Changed this week only"></i>' : ""}</div>`).join("");
+    }
 
     const body = document.getElementById("gridBody"); body.innerHTML = "";
+    body.style.gridTemplateColumns = narrow ? "var(--time-col) 1fr" : "";
     const halfSlots = (END_HOUR - START_HOUR) * 2;
     const gutter = document.createElement("div"); gutter.className = "time-gutter";
     for (let i=0;i<halfSlots;i++){ const tm=(START_HOUR*60)+i*30; const lbl=document.createElement("div"); lbl.className="time-label"+((tm%60)!==0?" half":""); lbl.textContent=fmt(tm/60); gutter.appendChild(lbl); }
     body.appendChild(gutter);
 
-    DAYS.forEach(day => {
+    shown.forEach(di => {
+      const day = DAYS[di], date = w[di];
+      const plan = SV.planFor(state, date, weekOverrides);
       const col = document.createElement("div"); col.className = "day-col";
       for (let i=0;i<halfSlots;i++){ const tm=(START_HOUR*60)+i*30; const line=document.createElement("div"); line.className="half-line"+((tm%60===0)?" hour":""); const sh=tm/60; line.onclick=()=>openAdd(day,sh); col.appendChild(line); }
-      (sched[day]||[]).forEach((ev, idx) => {
+      const place = (el, start, dur) => { el.style.top = ((start-START_HOUR)*2*HALF_PX)+"px"; el.style.height = Math.max(dur*2*HALF_PX-3, 15)+"px"; };
+
+      // Removed just for this week (and not moved elsewhere): faint, tap to bring back.
+      const replaced = (r) => wk && wk.added.some(a => a.was && SV.sameEv(a.was, day, r.name, r.start));
+      plan.removedByWeek.filter(r => !replaced(r)).forEach(ev => {
         const el = document.createElement("div");
-        const isSel = selected && selected!=="new" && selected.day===day && selected.idx===idx;
-        el.className = `event ${ev.cat}` + (isSel ? " selected" : "");
-        el.style.top = ((ev.start-START_HOUR)*2*HALF_PX)+"px";
-        el.style.height = Math.max(ev.dur*2*HALF_PX-3, 15)+"px";
+        el.className = "event ghost"; place(el, ev.start, ev.dur);
+        el.title = "Removed for this week only. Tap to bring it back.";
+        el.innerHTML = `<div class="title">${escapeHtml(ev.name)}</div><div class="time">removed this week · tap to restore</div>`;
+        el.onclick = (e) => { e.stopPropagation(); restoreRemoved(date, day, ev); };
+        col.appendChild(el);
+      });
+
+      const draw = (ev, dimmed) => {
+        const el = document.createElement("div");
+        el.className = `event ${ev.cat}` + (ev.source === "week" ? " weekonly" : "") + (isSel(date, ev) ? " selected" : "") + (dimmed ? " dimmed" : "");
+        place(el, ev.start, ev.dur);
         const hasNote = notes[ev.name] && notes[ev.name].trim();
-        el.innerHTML = `${hasNote?'<span class="note-ind"><span class="material-icons-outlined">notes</span></span>':''}<div class="title">${escapeHtml(ev.name)}</div><div class="time">${fmt(ev.start)} – ${fmt(ev.start+ev.dur)}</div>`;
-        if (hasNote) el.title = notes[ev.name];
-        el.onclick = (e) => { e.stopPropagation(); openEdit(day, idx); };
+        el.innerHTML = `${hasNote?'<span class="note-ind"><span class="material-icons-outlined">notes</span></span>':''}<div class="title">${escapeHtml(ev.name)}</div><div class="time">${fmt(ev.start)} – ${fmt(ev.end)}${ev.source === "week" ? ' · <span class="wk-tag">this week</span>' : ""}</div>`;
+        el.title = (ev.source === "week" ? "Just for this week. " : "") + (dimmed ? "Skipped that day for a one-off plan. " : "") + (hasNote ? notes[ev.name] : "");
+        el.onclick = (e) => { e.stopPropagation(); openEdit(date, day, ev); };
+        col.appendChild(el);
+      };
+      plan.items.filter(ev => ev.source !== "override").forEach(ev => draw(ev, false));
+      plan.displaced.forEach(ev => draw(ev, true));
+      plan.items.filter(ev => ev.source === "override").forEach(ev => {
+        const el = document.createElement("div");
+        el.className = "event override"; place(el, ev.start, ev.dur);
+        el.title = `One-off plan for ${shortDate(date)} only. The faded activities are skipped that day.`;
+        el.innerHTML = `<div class="title">${escapeHtml(ev.name)}</div><div class="time">${fmt(ev.start)} – ${fmt(ev.end)} · ${shortDate(date)} only</div>`;
+        el.onclick = (e) => e.stopPropagation();
         col.appendChild(el);
       });
       body.appendChild(col);
     });
   }
 
+  // ---- Edit panel ----
   const detail = document.getElementById("detail");
+  function fillDayOptions() {
+    const w = weekDates();
+    document.getElementById("fDay").innerHTML = DAYS.map((d, i) => `<option value="${d}">${d} ${shortDate(w[i])}</option>`).join("");
+  }
+  function setScope(s) {
+    scope = s;
+    document.querySelectorAll("#scopeSeg button").forEach(b => b.classList.toggle("on", b.dataset.scope === s));
+    const w = weekDates();
+    const day = document.getElementById("fDay").value || "Monday";
+    const v = SV.versionFor(state, w[DAYS.indexOf(day)]);
+    const isNew = selected === "new";
+    document.getElementById("scopeHint").textContent = s === "week"
+      ? `Only the week of ${shortDate(w[0])} – ${shortDate(w[6])} changes. Every other week stays on your normal schedule.`
+      : `Changes your normal schedule (${v.name || "Untitled"}) for every week it's in use.`;
+    document.getElementById("pSaveLbl").textContent = s === "week" ? "Save for this week" : "Save for every week";
+    document.getElementById("pDeleteLbl").textContent = s === "week" ? "Remove this week" : "Delete every week";
+    if (isNew) document.getElementById("pDelete").style.display = "none";
+  }
+  function openPanel(title) {
+    document.getElementById("panelTitle").textContent = title;
+    setScope("week");
+    detail.classList.add("open"); render();
+  }
   function openAdd(day, startHour) {
     selected = "new";
-    document.getElementById("panelTitle").textContent = "Add event";
-    document.getElementById("editIndex").value = ""; document.getElementById("editDay").value = "";
+    fillDayOptions();
     document.getElementById("fName").value = "";
     document.getElementById("fDay").value = day || "Monday";
     const s = startHour!=null?startHour:9;
     document.getElementById("fStart").value = hoursToHHMM(s);
-    document.getElementById("fEnd").value = hoursToHHMM(s+1);
+    document.getElementById("fEnd").value = hoursToHHMM(Math.min(s+1, 24));
     document.getElementById("fCat").value = "work";
     document.getElementById("fNote").value = "";
     document.getElementById("pDelete").style.display = "none";
-    detail.classList.add("open"); render();
+    openPanel("Add event");
     document.getElementById("fName").focus();
   }
-  function openEdit(day, idx) {
-    selected = { day, idx };
-    const ev = state.schedule[day][idx];
-    document.getElementById("panelTitle").textContent = "Edit event";
-    document.getElementById("editIndex").value = idx; document.getElementById("editDay").value = day;
+  function openEdit(date, day, ev) {
+    selected = { key: SV.dateKey(date), date, day, source: ev.source, ev, addedIndex: ev.addedIndex };
+    fillDayOptions();
     document.getElementById("fName").value = ev.name;
     document.getElementById("fDay").value = day;
     document.getElementById("fStart").value = hoursToHHMM(ev.start);
-    document.getElementById("fEnd").value = hoursToHHMM(ev.start+ev.dur);
+    document.getElementById("fEnd").value = hoursToHHMM(ev.end);
     document.getElementById("fCat").value = ev.cat;
     document.getElementById("fNote").value = (state.notes && state.notes[ev.name]) || "";
     document.getElementById("pDelete").style.display = "inline-flex";
-    detail.classList.add("open"); render();
+    openPanel(ev.source === "week" ? "Edit (added for this week)" : "Edit event");
   }
   function closeDetail(){ selected = null; detail.classList.remove("open"); render(); }
+
+  // Helpers on the stored data
+  const pushUnique = (arr, r) => { if (!arr.some(x => SV.sameEv(x, r.day, r.name, r.start))) arr.push(r); };
+  function baseIndex(v, day, name, start) { return (v.schedule[day] || []).findIndex(e => e.name === name && Number(e.start) === Number(start)); }
+  // After an "every week" edit, keep week-only removals pointing at the edited event.
+  function retarget(oldRef, newRef) {
+    Object.values(state.weeks || {}).forEach(w => {
+      (w.removed || []).forEach(r => { if (SV.sameEv(r, oldRef.day, oldRef.name, oldRef.start)) Object.assign(r, newRef); });
+      (w.added || []).forEach(a => { if (a.was && SV.sameEv(a.was, oldRef.day, oldRef.name, oldRef.start)) Object.assign(a.was, newRef); });
+    });
+  }
+  function dropRefs(ref) {
+    Object.values(state.weeks || {}).forEach(w => {
+      w.removed = (w.removed || []).filter(r => !SV.sameEv(r, ref.day, ref.name, ref.start));
+      w.added = (w.added || []).filter(a => !(a.was && SV.sameEv(a.was, ref.day, ref.name, ref.start)));
+    });
+  }
+  function editBaseEveryWeek(v, ref, newEv, newDay) {
+    const i = baseIndex(v, ref.day, ref.name, ref.start);
+    if (i >= 0) v.schedule[ref.day].splice(i, 1);
+    v.schedule[newDay].push(newEv); v.schedule[newDay].sort((a, b) => a.start - b.start);
+    retarget(ref, { day: newDay, name: newEv.name, start: newEv.start });
+  }
 
   function saveEvent() {
     const name = document.getElementById("fName").value.trim();
@@ -367,33 +626,139 @@
     const cat = document.getElementById("fCat").value;
     const note = document.getElementById("fNote").value.trim();
     if (!name) { alert("Please enter an event name."); return; }
-    if (end <= start) { alert("End time must be after start time."); return; }
-    const newEv = { name, start, dur: end-start, cat };
-    const editIdx = document.getElementById("editIndex").value;
-    const editDay = document.getElementById("editDay").value;
-    if (editIdx !== "") state.schedule[editDay].splice(parseInt(editIdx), 1);
-    state.schedule[day].push(newEv);
-    state.schedule[day].sort((a,b)=>a.start-b.start);
+    if (!(end > start)) { alert("End time must be after start time."); return; }
+    const newEv = { name, start, dur: end - start, cat };
+    const date = SV.addDays(weekStart, DAYS.indexOf(day));
+    const s = selected;
+
+    if (s === "new") {
+      if (scope === "week") SV.weekEntry(state, date, true).added.push({ day, ...newEv });
+      else { const v = SV.versionFor(state, date); v.schedule[day].push(newEv); v.schedule[day].sort((a, b) => a.start - b.start); }
+    } else if (s.source === "schedule") {
+      const ref = { day: s.day, name: s.ev.name, start: s.ev.start };
+      if (scope === "week") {
+        const wk = SV.weekEntry(state, s.date, true);
+        pushUnique(wk.removed, ref);
+        wk.added.push({ day, ...newEv, was: ref });
+      } else editBaseEveryWeek(SV.versionFor(state, s.date), ref, newEv, day);
+    } else if (s.source === "week") {
+      const wk = SV.weekEntry(state, s.date, true);
+      const a = wk.added[s.addedIndex];
+      if (scope === "week") {
+        wk.added[s.addedIndex] = Object.assign({ day, ...newEv }, a && a.was ? { was: a.was } : {});
+      } else {
+        wk.added.splice(s.addedIndex, 1);
+        if (a && a.was) {
+          wk.removed = wk.removed.filter(r => !SV.sameEv(r, a.was.day, a.was.name, a.was.start));
+          editBaseEveryWeek(SV.versionFor(state, s.date), a.was, newEv, day);
+        } else { const v = SV.versionFor(state, date); v.schedule[day].push(newEv); v.schedule[day].sort((x, y) => x.start - y.start); }
+      }
+    }
     if (!state.notes) state.notes = {};
     if (note) state.notes[name] = note; else delete state.notes[name];
     pushState(); closeDetail();
   }
   function deleteEvent() {
-    const editIdx = document.getElementById("editIndex").value;
-    const editDay = document.getElementById("editDay").value;
-    if (editIdx === "") return;
-    if (confirm("Delete this event?")) { state.schedule[editDay].splice(parseInt(editIdx),1); pushState(); closeDetail(); }
+    const s = selected;
+    if (!s || s === "new") return;
+    const nm = s.ev.name;
+    if (s.source === "schedule") {
+      const ref = { day: s.day, name: nm, start: s.ev.start };
+      if (scope === "week") {
+        if (!confirm(`Remove "${nm}" from ${s.day} ${shortDate(s.date)} only? Other weeks keep it.`)) return;
+        pushUnique(SV.weekEntry(state, s.date, true).removed, ref);
+      } else {
+        if (!confirm(`Delete "${nm}" from every ${s.day}?`)) return;
+        const v = SV.versionFor(state, s.date), i = baseIndex(v, s.day, nm, s.ev.start);
+        if (i >= 0) v.schedule[s.day].splice(i, 1);
+        dropRefs(ref);
+      }
+    } else if (s.source === "week") {
+      const wk = SV.weekEntry(state, s.date, true), a = wk.added[s.addedIndex];
+      if (scope === "all" && a && a.was) {
+        if (!confirm(`Delete "${a.was.name}" from every ${a.was.day}?`)) return;
+        const v = SV.versionFor(state, s.date), i = baseIndex(v, a.was.day, a.was.name, a.was.start);
+        if (i >= 0) v.schedule[a.was.day].splice(i, 1);
+        dropRefs(a.was);
+      } else {
+        if (!confirm(`Remove "${nm}" from this week?`)) return;
+        wk.added.splice(s.addedIndex, 1);
+      }
+    }
+    pushState(); closeDetail();
   }
-  function resetSchedule(){ if (confirm("Reset the whole calendar to the original schedule? This erases your edits and notes.")) { state = { schedule: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)), notes: {} }; pushState(); closeDetail(); } }
+  function restoreRemoved(date, day, ev) {
+    if (!confirm(`Bring "${ev.name}" back on ${day} ${shortDate(date)}?`)) return;
+    const wk = SV.weekEntry(state, date, true);
+    wk.removed = wk.removed.filter(r => !SV.sameEv(r, day, ev.name, ev.start));
+    pushState(); render();
+  }
+  function resetWeek() {
+    if (!confirm(`Undo every change made just for the week of ${shortDate(weekDates()[0])}? It goes back to your normal schedule.`)) return;
+    if (state.weeks) delete state.weeks[SV.dateKey(weekStart)];
+    pushState(); closeDetail();
+  }
+  function resetSchedule(){ if (confirm(`Reset "${currentVersion().name || "this version"}" to the original schedule for every week? This erases the edits in this version.`)) { currentVersion().schedule = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)); pushState(); closeDetail(); } }
+
+  // Version controls
+  document.getElementById("verSel").onchange = (e) => {
+    editingVersionId = e.target.value;
+    const v = currentVersion(), i = state.versions.indexOf(v);
+    let target = v.start ? new Date(v.start + "T00:00:00") : new Date();
+    if (!v.start && SV.versionFor(state, new Date()).id !== v.id && state.versions[i + 1]) target = SV.addDays(new Date(state.versions[i + 1].start + "T00:00:00"), -7);
+    if (v.start && SV.versionFor(state, new Date()).id === v.id) target = new Date();
+    const keep = editingVersionId; setWeek(target); editingVersionId = keep; render();
+  };
+  document.getElementById("verName").onchange = (e) => { currentVersion().name = e.target.value.trim() || "Untitled"; pushState(); render(); };
+  document.getElementById("verStart").onchange = (e) => {
+    const v = currentVersion(), val = e.target.value || null;
+    if (!val && state.versions.length > 1 && state.versions[0].id !== v.id) { alert("Pick a start date for this version."); render(); return; }
+    if (val && state.versions.some(o => o.id !== v.id && o.start === val)) { alert("Another version already starts on that day."); render(); return; }
+    v.start = val; SV.sortVersions(state); pushState();
+    if (val) { const keep = v.id; setWeek(new Date(val + "T00:00:00")); editingVersionId = keep; }
+    render();
+  };
+  document.getElementById("verNew").onclick = () => {
+    const base = currentVersion();
+    const last = state.versions.reduce((m, v) => (v.start || "") > m ? v.start : m, SV.dateKey(new Date()));
+    const d = new Date(last + "T00:00:00"); d.setDate(d.getDate() + 7);
+    const v = { id: "v" + Date.now().toString(36), name: "New version", start: SV.dateKey(d), schedule: SV.copy(base.schedule) };
+    state.versions.push(v); SV.sortVersions(state); editingVersionId = v.id; pushState(); setWeek(d); editingVersionId = v.id; render();
+  };
+  document.getElementById("verDel").onclick = () => {
+    const v = currentVersion();
+    if (state.versions.length < 2) return;
+    if (!confirm(`Delete the version "${v.name || "Untitled"}"? Its schedule is erased.`)) return;
+    state.versions = state.versions.filter(o => o.id !== v.id);
+    if (state.versions.length && !state.versions.some(o => !o.start)) state.versions[0].start = null;
+    SV.sortVersions(state); editingVersionId = null; pushState(); closeDetail();
+  };
+
+  // Week controls
+  document.getElementById("wkPrev").onclick = () => setWeek(SV.addDays(weekStart, -7));
+  document.getElementById("wkNext").onclick = () => setWeek(SV.addDays(weekStart, 7));
+  document.getElementById("wkToday").onclick = () => { mobileDay = (new Date().getDay() + 6) % 7; setWeek(new Date()); };
+  document.getElementById("wkReset").onclick = resetWeek;
+  document.querySelectorAll("#scopeSeg button").forEach(b => b.onclick = () => setScope(b.dataset.scope));
+  document.getElementById("fDay").onchange = () => setScope(scope);
+  narrowMQ.addEventListener ? narrowMQ.addEventListener("change", render) : narrowMQ.addListener(render);
 
   document.getElementById("pClose").onclick = closeDetail;
   document.getElementById("pSave").onclick = saveEvent;
   document.getElementById("pDelete").onclick = deleteEvent;
-  document.getElementById("addBtn").onclick = () => openAdd("Monday", 9);
+  document.getElementById("addBtn").onclick = () => {
+    const isThisWeek = weeksFromNow() === 0;
+    const di = narrowMQ.matches ? mobileDay : (isThisWeek ? (new Date().getDay() + 6) % 7 : 0);
+    openAdd(DAYS[di], 9);
+  };
   document.getElementById("resetBtn").onclick = resetSchedule;
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetail(); });
 
+  // Pick up changes made elsewhere (another device, or the database edited directly) when you come back to this tab.
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !selected) { loadState(); loadOverrides(); } });
+
   loadState();
+  loadOverrides();
 </script>
 </body>
 </html>
