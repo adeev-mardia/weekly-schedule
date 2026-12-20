@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="schedule-versions.js"></script>
+<script src="reminders.js"></script>
 <style>
   :root {
     --bg: #1b1b1f; --panel: #26262b; --panel-2: #2e2e34; --hover:#313139;
@@ -87,6 +88,15 @@
   .wk-tag { color: #ffce54; font-weight: 600; }
   .event.ghost { background: transparent; border: 1px dashed var(--faint); border-left: 3px dashed var(--faint); color: var(--faint); z-index: 1; }
   .event.ghost .title { text-decoration: line-through; font-weight: 500; }
+  /* Reminders: small chat bubbles at their time, on top of the day */
+  .rm-cal { position: absolute; right: 4px; left: 22%; z-index: 25; display: flex; justify-content: flex-end; pointer-events: none; }
+  .rm-cal .rm-bubble { pointer-events: auto; font-size: 11px; padding: 2px 4px 2px 7px; gap: 5px; border-radius: 10px 10px 10px 3px; background: #3a3426; }
+  .rm-cal .rm-bubble:hover { background: #4a422c; }
+  .rm-cal .rm-bubble.done { background: #2b2a27; opacity: 0.75; }
+  .rm-cal .rm-bubble .rm-ck { width: 15px; height: 15px; font-size: 9px; }
+  .rm-cal .rm-bubble .rm-ico { font-size: 10px; }
+  .btn.rm-btn { border-color: rgba(255,206,84,0.45); color: #ffe2a0; }
+  .btn.rm-btn:hover { border-color: #ffce54; }
   .mark { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ffce54; vertical-align: middle; }
 
   /* Week bar */
@@ -171,9 +181,10 @@
     <span class="spacer"></span>
     <span id="status"><span class="dot" id="dot"></span><span id="statusText">…</span></span>
     <button class="btn" id="addBtn"><span class="material-icons-outlined">add</span><span class="lbl"> Add event</span></button>
+    <button class="btn rm-btn" id="addRmBtn" title="Add a reminder"><span class="material-icons-outlined">notification_add</span><span class="lbl"> Reminder</span></button>
     <a class="btn" href="today.html#checkin"><span class="material-icons-outlined">task_alt</span><span class="lbl"> Check-in</span></a>
     <button class="btn icon-only" id="resetBtn" title="Reset this version to the original schedule (every week)"><span class="material-icons-outlined">restart_alt</span></button>
-    <a class="btn" href="todo.html"><span class="material-icons-outlined">checklist</span><span class="lbl"> Tasks</span></a>
+    <a class="btn" href="reminders.html"><span class="material-icons-outlined">notifications</span><span class="lbl"> Reminders</span></a>
     <a class="btn icon-only" href="index.html" title="Home"><span class="material-icons-outlined">home</span></a>
   </div>
 
@@ -510,6 +521,9 @@
       if (isFinite(st)) lo = Math.min(lo, Math.floor(st));
       if (isFinite(en)) hi = Math.max(hi, Math.ceil(en));
     })));
+    if (window.Reminders) shown.forEach(di => Reminders.occurrencesOn(w[di]).forEach(o => {
+      if (o.time != null) { lo = Math.min(lo, Math.floor(o.time)); hi = Math.max(hi, Math.ceil(o.time + 0.5)); }
+    }));
     START_HOUR = Math.max(0, lo); END_HOUR = Math.min(24, hi);
     const slots = (END_HOUR - START_HOUR) * (60 / SLOT_MIN);
     const gutter = document.createElement("div"); gutter.className = "time-gutter";
@@ -557,6 +571,21 @@
         el.onclick = (e) => e.stopPropagation();
         col.appendChild(el);
       });
+      // Reminders for this day, as chat bubbles at their time (no time: at the top of the day).
+      if (window.Reminders) {
+        let lastTop = -999;
+        Reminders.occurrencesOn(date).forEach(o => {
+          const t = o.time == null ? START_HOUR : o.time;
+          let top = (t - START_HOUR) * HOUR_PX + 1;
+          if (top < lastTop + 22) top = lastTop + 22;   // stack bubbles that would overlap
+          lastTop = top;
+          const wrap = document.createElement("div");
+          wrap.className = "rm-cal"; wrap.style.top = top + "px";
+          wrap.innerHTML = Reminders.bubble(o);
+          col.appendChild(wrap);
+        });
+        Reminders.bind(col);
+      }
       body.appendChild(col);
     });
   }
@@ -775,6 +804,16 @@
 
   // Pick up changes made elsewhere (another device, or the database edited directly) when you come back to this tab.
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !selected) { loadState(); loadOverrides(); } });
+
+  // Reminders (table reminders): redraw when they load or change.
+  if (window.Reminders) {
+    Reminders.init(sb, () => render());
+    document.getElementById("addRmBtn").onclick = () => {
+      const isThisWeek = weeksFromNow() === 0;
+      const di = narrowMQ.matches ? mobileDay : (isThisWeek ? (new Date().getDay() + 6) % 7 : 0);
+      Reminders.openEditor(null, { date: SV.dateKey(weekDates()[di]) });
+    };
+  }
 
   loadState();
   loadOverrides();

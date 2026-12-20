@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reminders — Adeev</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="reminders.js"></script>
+<style>
+  :root {
+    --bg: #1b1b1f; --panel: #26262b; --panel-2: #2e2e34; --hover: #313139;
+    --line: #38383f; --text: #e8e8ea; --muted: #9a9aa2; --faint: #6f6f77;
+    --accent: #7c8cff; --danger: #ff6b6b; --star: #ffce54;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+  .topbar { display: flex; align-items: center; gap: 14px; padding: 16px 24px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+  .topbar h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+  .topbar .count { color: var(--muted); font-size: 13px; font-weight: 500; }
+  .spacer { flex: 1; }
+  .switch-btn, .home-btn { display: inline-flex; align-items: center; gap: 7px; background: var(--panel); border: 1px solid var(--line); color: var(--text); padding: 8px 14px; border-radius: 9px; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: none; transition: background 0.12s, border-color 0.12s; }
+  .switch-btn:hover, .home-btn:hover { background: var(--panel-2); border-color: var(--accent); }
+  .switch-btn .material-icons-outlined, .home-btn .material-icons-outlined { font-size: 18px; }
+  .body-row { flex: 1; display: flex; min-height: 0; }
+  .list-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .filters { display: flex; gap: 8px; padding: 14px 24px; flex-wrap: wrap; flex-shrink: 0; border-bottom: 1px solid var(--line); }
+  .chip { background: var(--panel); border: 1px solid var(--line); color: var(--muted); padding: 6px 13px; border-radius: 8px; font-size: 12.5px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.12s; }
+  .chip:hover { background: var(--panel-2); color: var(--text); }
+  .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chip .material-icons-outlined { font-size: 15px; }
+  .scroll { flex: 1; overflow-y: auto; padding: 8px 24px 8px; }
+  .scroll::-webkit-scrollbar { width: 9px; }
+  .scroll::-webkit-scrollbar-thumb { background: #3c3c44; border-radius: 5px; }
+  .group-label { font-size: 12px; font-weight: 700; color: var(--muted); margin: 18px 4px 8px; letter-spacing: 0.02em; }
+  .group-label.overdue { color: var(--danger); }
+  .task { display: flex; align-items: center; gap: 13px; background: var(--panel); border: 1px solid transparent; border-radius: 10px; padding: 13px 15px; margin-bottom: 7px; cursor: pointer; transition: background 0.12s, border-color 0.12s; }
+  .task:hover { background: var(--hover); }
+  .task.selected { border-color: var(--accent); background: var(--hover); }
+  .check { width: 20px; height: 20px; border-radius: 50%; border: 1.8px solid var(--faint); flex-shrink: 0; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.12s; }
+  .check:hover { border-color: var(--accent); }
+  .check.done { background: var(--accent); border-color: var(--accent); }
+  .check.done .material-icons-outlined { font-size: 14px; color: #fff; }
+  .check .material-icons-outlined { font-size: 14px; opacity: 0; }
+  .task-main { flex: 1; min-width: 0; }
+  .task-title { font-size: 14.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task.done .task-title { text-decoration: line-through; color: var(--faint); }
+  .task-meta { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .task-date { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+  .task-date.overdue { color: var(--danger); }
+  .task-date .material-icons-outlined { font-size: 13px; }
+  .task-note-ind { font-size: 12px; color: var(--faint); display: inline-flex; align-items: center; }
+  .task-note-ind .material-icons-outlined { font-size: 14px; }
+  .star-btn { background: none; border: none; color: var(--faint); cursor: pointer; display: flex; align-items: center; flex-shrink: 0; padding: 2px; }
+  .star-btn:hover { color: var(--star); }
+  .star-btn.on { color: var(--star); }
+  .star-btn .material-icons-outlined { font-size: 19px; }
+  .empty { text-align: center; color: var(--faint); padding: 60px 20px; font-size: 14px; }
+  .empty .material-icons-outlined { font-size: 40px; display: block; margin-bottom: 10px; opacity: 0.5; }
+  .addbar { flex-shrink: 0; border-top: 1px solid var(--line); padding: 14px 24px; }
+  .addbar-inner { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 4px 6px 4px 14px; }
+  .addbar-inner:focus-within { border-color: var(--accent); }
+  .addbar .material-icons-outlined.lead { font-size: 20px; color: var(--muted); }
+  .addbar input[type=text] { flex: 1; background: none; border: none; color: var(--text); font-size: 14.5px; font-family: inherit; padding: 9px 0; }
+  .addbar input[type=text]:focus { outline: none; }
+  .addbar input[type=text]::placeholder { color: var(--faint); }
+  .date-pick { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12.5px; padding: 6px 10px; border-radius: 8px; cursor: pointer; border: none; font-family: inherit; background: transparent; }
+  .date-pick:hover { background: var(--panel-2); color: var(--text); }
+  .date-pick.set { color: var(--accent); }
+  .date-pick .material-icons-outlined { font-size: 16px; }
+  .add-go { background: var(--accent); border: none; color: #fff; width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .add-go:hover { filter: brightness(1.08); }
+  .add-go .material-icons-outlined { font-size: 20px; }
+
+  .detail { width: 0; flex-shrink: 0; background: var(--panel); border-left: 1px solid var(--line); overflow: hidden; transition: width 0.2s ease; display: flex; flex-direction: column; }
+  .detail.open { width: 340px; }
+  .detail-inner { width: 340px; padding: 20px; display: flex; flex-direction: column; height: 100%; }
+  .detail-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 4px; }
+  .detail-check { width: 22px; height: 22px; border-radius: 50%; border: 1.8px solid var(--faint); flex-shrink: 0; cursor: pointer; display: flex; align-items: center; justify-content: center; margin-top: 2px; }
+  .detail-check.done { background: var(--accent); border-color: var(--accent); }
+  .detail-check .material-icons-outlined { font-size: 15px; color: #fff; opacity: 0; }
+  .detail-check.done .material-icons-outlined { opacity: 1; }
+  .detail-title { flex: 1; background: none; border: none; color: var(--text); font-size: 16px; font-weight: 600; font-family: inherit; resize: none; line-height: 1.35; }
+  .detail-title:focus { outline: none; }
+  .detail-title.done { text-decoration: line-through; color: var(--faint); }
+  .close-x { background: none; border: none; color: var(--muted); cursor: pointer; display: flex; }
+  .close-x:hover { color: var(--text); }
+  .drow { display: flex; align-items: center; gap: 11px; padding: 12px 8px; border-top: 1px solid var(--line); cursor: pointer; font-size: 13.5px; color: var(--text); }
+  .drow:hover { background: var(--panel-2); }
+  .drow .material-icons-outlined { font-size: 19px; color: var(--muted); }
+  .drow.star.on .material-icons-outlined { color: var(--star); }
+  .drow .rlabel { flex: 1; }
+  .drow .rval { color: var(--muted); font-size: 12.5px; }
+  .drow .rval.set { color: var(--accent); }
+  .drow .rval.overdue { color: var(--danger); }
+  .note-area { margin-top: 14px; flex: 1; display: flex; flex-direction: column; }
+  .note-area label { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 7px; }
+  .note-area textarea { flex: 1; min-height: 120px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; color: var(--text); padding: 11px; font-family: inherit; font-size: 13.5px; resize: none; line-height: 1.5; }
+  .note-area textarea:focus { outline: none; border-color: var(--accent); }
+  .detail-footer { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+  .delete-row { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--danger); font-size: 13px; cursor: pointer; padding: 8px; border-radius: 8px; }
+  .delete-row:hover { background: rgba(255,107,107,0.1); }
+  .delete-row .material-icons-outlined { font-size: 18px; }
+  #status { font-size: 11.5px; color: var(--faint); display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #7bd88f; }
+  .dot.saving { background: var(--star); } .dot.offline { background: var(--danger); }
+
+  /* Custom calendar popup */
+  .cal-pop { position: fixed; z-index: 200; display: none; width: 268px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: 0 16px 44px rgba(0,0,0,0.45); }
+  .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .cal-month { font-size: 14px; font-weight: 600; }
+  .cal-nav { background: none; border: none; color: var(--muted); cursor: pointer; display: flex; padding: 4px; border-radius: 6px; }
+  .cal-nav:hover { background: var(--hover); color: var(--text); }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+  .cal-wd { text-align: center; font-size: 10.5px; color: var(--faint); padding: 4px 0; font-weight: 600; }
+  .cal-day { text-align: center; font-size: 12.5px; padding: 7px 0; border-radius: 7px; cursor: pointer; color: var(--text); }
+  .cal-day:hover { background: var(--hover); }
+  .cal-day.empty { visibility: hidden; cursor: default; }
+  .cal-day.today { outline: 1px solid var(--accent); color: var(--accent); font-weight: 600; }
+  .cal-day.selected { background: var(--accent); color: #fff; }
+  .cal-foot { display: flex; justify-content: space-between; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .cal-foot button { background: none; border: none; color: var(--muted); font-size: 12px; font-family: inherit; cursor: pointer; padding: 5px 9px; border-radius: 6px; }
+  .cal-foot button:hover { background: var(--hover); color: var(--text); }
+  .cal-foot .cal-today { color: var(--accent); }
+  .ctx-menu { position: fixed; z-index: 210; display: none; min-width: 180px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 5px; box-shadow: 0 16px 44px rgba(0,0,0,0.45); }
+  .ctx-item { display: flex; align-items: center; gap: 11px; padding: 9px 11px; font-size: 13px; color: var(--text); cursor: pointer; border-radius: 7px; }
+  .ctx-item:hover { background: var(--hover); }
+  .ctx-item .material-icons-outlined { font-size: 18px; color: var(--muted); }
+  .ctx-item.danger { color: var(--danger); }
+  .ctx-item.danger .material-icons-outlined { color: var(--danger); }
+  .ctx-sep { height: 1px; background: var(--line); margin: 5px 4px; }
+
+  @media (max-width: 720px) {
+    .detail.open { width: 100%; position: fixed; right: 0; top: 0; bottom: 0; z-index: 50; }
+    .detail-inner { width: 100%; }
+  }
+
+  /* ---- Reminders additions ---- */
+  :root { --rem: #ffce54; }
+  .scroll { padding-bottom: 16px; }
+  .group-label.repeat { color: #ffe2a0; }
+  .task-date.time { color: #ffe2a0; }
+  .task-date.today-done { color: #7bd88f; }
+  .switch-btn.rem { border-color: rgba(255,206,84,0.45); color: #ffe2a0; }
+
+  /* Next up: the next few reminders, soonest first */
+  .nextup { padding: 14px 24px 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+  .nextup-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .nextup-head h2 { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: 0.02em; }
+  .nextup-head a { font-size: 12px; color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+  .nextup-head a:hover { color: var(--text); }
+  .nextup-head a .material-icons-outlined { font-size: 15px; }
+  .nu-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .nu-row::-webkit-scrollbar { display: none; }
+  .nu { flex: 0 0 210px; background: rgba(255,206,84,0.09); border: 1px solid rgba(255,206,84,0.4); border-radius: 15px 15px 15px 4px;
+        padding: 11px 13px; cursor: pointer; transition: background 0.12s; min-width: 0; }
+  .nu:hover { background: rgba(255,206,84,0.16); }
+  .nu .nu-when { font-size: 11.5px; font-weight: 600; color: #ffe2a0; display: flex; justify-content: space-between; gap: 8px; }
+  .nu .nu-when span:last-child { color: var(--muted); font-weight: 500; white-space: nowrap; }
+  .nu .nu-title { font-size: 14px; font-weight: 600; margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nu .nu-rep { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .nu.add { flex: 0 0 150px; background: none; border-style: dashed; display: flex; align-items: center; justify-content: center; gap: 6px; color: #ffe2a0; font-size: 13px; font-weight: 600; }
+  .nu-empty { color: var(--faint); font-size: 13px; padding: 8px 0; }
+
+  /* Add bar: time and repeat next to the date */
+  .time-in { background: transparent; border: none; color: var(--muted); font: inherit; font-size: 12.5px; padding: 6px 6px; border-radius: 8px; color-scheme: dark; width: 98px; cursor: pointer; }
+  .time-in:hover, .time-in:focus { background: var(--panel-2); color: var(--text); outline: none; }
+  .time-in.set { color: #ffe2a0; }
+  .rep-in { background: transparent; border: none; color: var(--muted); font: inherit; font-size: 12.5px; padding: 6px 4px; border-radius: 8px; cursor: pointer; color-scheme: dark; }
+  .rep-in:hover, .rep-in:focus { background: var(--panel-2); color: var(--text); outline: none; }
+  .rep-in.set { color: #ffe2a0; }
+
+  /* Detail panel extras */
+  .drow input[type=time], .drow select { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 12.5px; border-radius: 7px; padding: 5px 7px; color-scheme: dark; }
+  .drow input[type=time]:focus, .drow select:focus { outline: none; border-color: var(--rem); }
+  .drow.static { cursor: default; }
+  .drow.static:hover { background: none; }
+  .drow .clear-btn { background: none; border: none; color: var(--faint); cursor: pointer; display: flex; padding: 0; }
+  .drow .clear-btn:hover { color: var(--text); }
+  .drow .clear-btn .material-icons-outlined { font-size: 16px; color: inherit; }
+  .day-chips { display: flex; gap: 4px; padding: 0 8px 12px; }
+  .day-chips button { flex: 1; padding: 6px 0; border-radius: 7px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  .day-chips button.on { background: rgba(255,206,84,0.18); border-color: var(--rem); color: #ffe2a0; }
+  .dhint { font-size: 11.5px; color: var(--faint); padding: 2px 8px 10px; line-height: 1.45; }
+
+  @media (max-width: 720px) {
+    .topbar { padding: 12px 14px; gap: 8px; flex-wrap: wrap; }
+    .topbar .lbl { display: none; }
+    .nextup, .filters { padding-left: 14px; padding-right: 14px; }
+    .scroll { padding-left: 14px; padding-right: 14px; }
+    .addbar { padding: 10px 14px; }
+    .addbar-inner { flex-wrap: wrap; padding: 6px 6px 6px 12px; }
+    .addbar input[type=text] { flex: 1 1 100%; }
+    .nu { flex-basis: 180px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <h1>Reminders</h1>
+    <span class="count" id="count"></span>
+    <span class="spacer"></span>
+    <span id="status"><span class="dot" id="dot"></span><span id="statusText">…</span></span>
+    <a class="switch-btn" href="calendar.html"><span class="material-icons-outlined">calendar_view_week</span><span class="lbl"> Schedule</span></a>
+    <a class="switch-btn" href="today.html"><span class="material-icons-outlined">schedule</span><span class="lbl"> Today</span></a>
+    <a class="home-btn" href="index.html"><span class="material-icons-outlined">home</span></a>
+  </div>
+  <div class="body-row">
+    <div class="list-area">
+      <div class="nextup">
+        <div class="nextup-head"><h2>Next up</h2><a href="calendar.html"><span class="material-icons-outlined">calendar_view_week</span>See them on your schedule</a></div>
+        <div class="nu-row" id="nextUp"></div>
+      </div>
+      <div class="filters" id="filters"></div>
+      <div class="scroll" id="scroll"></div>
+      <div class="addbar">
+        <div class="addbar-inner">
+          <span class="material-icons-outlined lead">add_alert</span>
+          <input type="text" id="newTitle" placeholder="Add a reminder" autocomplete="off">
+          <button type="button" class="date-pick" id="datePickBtn">
+            <span class="material-icons-outlined">event</span>
+            <span id="datePickText">Set date</span>
+          </button>
+          <input type="time" class="time-in" id="newTime" step="300" title="Time">
+          <select class="rep-in" id="newRepeat" title="Repeat">
+            <option value="none">Once</option>
+            <option value="daily">Every day</option>
+            <option value="weekdays">Weekdays</option>
+            <option value="weekly">Weekly</option>
+          </select>
+          <button class="add-go" id="addGo" title="Add"><span class="material-icons-outlined">arrow_upward</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="detail" id="detail">
+      <div class="detail-inner">
+        <div class="detail-head">
+          <div class="detail-check" id="dCheck"><span class="material-icons-outlined">check</span></div>
+          <textarea class="detail-title" id="dTitle" rows="2"></textarea>
+          <button class="close-x" id="dClose"><span class="material-icons-outlined">close</span></button>
+        </div>
+        <div class="drow star" id="dStar">
+          <span class="material-icons-outlined">star_border</span>
+          <span class="rlabel">Mark as important</span>
+        </div>
+        <div class="drow" id="dCompleteRow">
+          <span class="material-icons-outlined">check_circle</span>
+          <span class="rlabel" id="dCompleteLabel">Mark as done</span>
+        </div>
+        <div class="drow" id="dDateRow">
+          <span class="material-icons-outlined">event</span>
+          <span class="rlabel" id="dDateLabel">Date</span>
+          <span class="rval" id="dDateVal">None</span>
+        </div>
+        <div class="drow static">
+          <span class="material-icons-outlined">schedule</span>
+          <span class="rlabel">Time</span>
+          <input type="time" id="dTime" step="300">
+          <button class="clear-btn" id="dTimeClear" title="No time"><span class="material-icons-outlined">close</span></button>
+        </div>
+        <div class="drow static">
+          <span class="material-icons-outlined">repeat</span>
+          <span class="rlabel">Repeat</span>
+          <select id="dRepeat">
+            <option value="none">Once</option>
+            <option value="daily">Every day</option>
+            <option value="weekdays">Weekdays (Mon to Fri)</option>
+            <option value="weekly">Certain days each week</option>
+          </select>
+        </div>
+        <div class="day-chips" id="dDays"></div>
+        <div class="drow" id="dEndRow">
+          <span class="material-icons-outlined">event_busy</span>
+          <span class="rlabel">Last day</span>
+          <span class="rval" id="dEndVal">None</span>
+        </div>
+        <div class="dhint" id="dHint"></div>
+        <div class="note-area">
+          <label>Notes</label>
+          <textarea id="dNote" placeholder="Add a note"></textarea>
+        </div>
+        <div class="detail-footer">
+          <div class="delete-row" id="dDelete"><span class="material-icons-outlined">delete_outline</span> Delete reminder</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="cal-pop" id="calPop"></div>
+<div class="ctx-menu" id="ctxMenu">
+  <div class="ctx-item" data-act="today"><span class="material-icons-outlined">today</span>Remind me today</div>
+  <div class="ctx-item" data-act="tomorrow"><span class="material-icons-outlined">event</span>Remind me tomorrow</div>
+  <div class="ctx-item" data-act="pick"><span class="material-icons-outlined">calendar_month</span>Pick a date</div>
+  <div class="ctx-item" data-act="edit"><span class="material-icons-outlined">edit</span>Edit date, time and repeat</div>
+  <div class="ctx-item" data-act="notime"><span class="material-icons-outlined">schedule</span>Move to No time yet</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item danger" data-act="delete"><span class="material-icons-outlined">delete_outline</span>Delete reminder</div>
+</div>
+
+<script>
+  const SUPABASE_URL = "https://dpeqofrtsecvnnverrrd.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_HcFlABnlNvEYxkk6ybxreg_b8pmUMvT";
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const R = window.Reminders;
+  const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+  let filter = "all";
+  let selectedId = null;
+  let newDateVal = null;
+
+  const FILTERS = [
+    { key: "all", label: "All", icon: "list" },
+    { key: "missed", label: "Missed", icon: "event_busy" },
+    { key: "today", label: "Today", icon: "today" },
+    { key: "tomorrow", label: "Tomorrow", icon: "event" },
+    { key: "week", label: "This Week", icon: "date_range" },
+    { key: "later", label: "Later", icon: "schedule" },
+    { key: "repeat", label: "Repeating", icon: "repeat" },
+    { key: "none", label: "No time yet", icon: "more_time" },
+    { key: "important", label: "Important", icon: "star" },
+    { key: "completed", label: "Done", icon: "check_circle" },
+  ];
+
+  function setStatus(kind, text) {
+    document.getElementById("dot").className = "dot" + (kind === "saving" ? " saving" : kind === "offline" ? " offline" : "");
+    document.getElementById("statusText").textContent = text;
+  }
+
+  // ---- local-time date helpers (no UTC parsing) ----
+  function ymd(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+  function todayStr(){ return ymd(new Date()); }
+  function parseYmd(s){ if(!s) return null; const [y,m,d]=s.split("-").map(Number); return new Date(y, m-1, d); }
+  const fmtDate = (s) => R.fmtDay(s);
+  const plusDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+
+  // Which group a reminder sits in.
+  function bucketOf(r){
+    if (R.repeating(r)) return "repeat";
+    if (r.completed) return "completed";
+    if (R.noTime(r)) return "none";
+    const diff = R.dayDiff(r.remind_date);
+    if (diff < 0) return "missed";
+    if (diff === 0) return "today";
+    if (diff === 1) return "tomorrow";
+    if (diff <= 7) return "week";
+    return "later";
+  }
+  // For a repeating reminder: the day the circle checks off (today if it's due today, else its next day).
+  function targetKey(r) {
+    const t = todayStr();
+    if (!R.repeating(r)) return r.remind_date;
+    if (R.appliesOn(r, t)) return t;
+    return R.nextKey(r, t) || t;
+  }
+  const doneNow = (r) => R.repeating(r) ? (R.appliesOn(r, todayStr()) && R.isDone(r, todayStr())) : !!r.completed;
+
+  // ---- custom calendar popup ----
+  const calPop = document.getElementById("calPop");
+  let calMonth = null, calSelected = null, calOnPick = null, calAnchor = null;
+
+  function openCalendar(anchor, currentVal, onPick){
+    calOnPick = onPick; calSelected = currentVal || null; calAnchor = anchor;
+    const base = currentVal ? parseYmd(currentVal) : new Date();
+    calMonth = new Date(base.getFullYear(), base.getMonth(), 1);
+    renderCal();
+    calPop.style.display = "block";
+    positionCal();
+  }
+  function closeCalendar(){ calPop.style.display = "none"; calOnPick = null; }
+  function positionCal(){
+    const r = calAnchor.getBoundingClientRect();
+    const w = calPop.offsetWidth, h = calPop.offsetHeight;
+    let top = r.top - h - 8;
+    if (top < 8) top = r.bottom + 8;
+    let left = r.left;
+    if (left + w > window.innerWidth - 8) left = window.innerWidth - w - 8;
+    if (left < 8) left = 8;
+    calPop.style.top = top + "px";
+    calPop.style.left = left + "px";
+  }
+  function renderCal(){
+    const year = calMonth.getFullYear(), month = calMonth.getMonth();
+    const monthName = calMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    const startOffset = (new Date(year, month, 1).getDay() + 6) % 7; // Monday-first
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const tStr = todayStr();
+    const wd = ["M","T","W","T","F","S","S"];
+    let head = wd.map(w => `<div class="cal-wd">${w}</div>`).join("");
+    let cells = "";
+    for (let i=0;i<startOffset;i++) cells += `<div class="cal-day empty"></div>`;
+    for (let d=1; d<=daysInMonth; d++){
+      const ds = `${year}-${String(month+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+      const cls = "cal-day" + (ds===tStr?" today":"") + (ds===calSelected?" selected":"");
+      cells += `<div class="${cls}" data-d="${ds}">${d}</div>`;
+    }
+    calPop.innerHTML = `
+      <div class="cal-head">
+        <button class="cal-nav" data-nav="-1"><span class="material-icons-outlined">chevron_left</span></button>
+        <div class="cal-month">${monthName}</div>
+        <button class="cal-nav" data-nav="1"><span class="material-icons-outlined">chevron_right</span></button>
+      </div>
+      <div class="cal-grid">${head}</div>
+      <div class="cal-grid" style="margin-top:2px">${cells}</div>
+      <div class="cal-foot"><button class="cal-clear">Clear</button><button class="cal-today">Today</button></div>
+    `;
+    calPop.querySelectorAll(".cal-nav").forEach(b => b.onclick = (e) => { e.stopPropagation(); calMonth = new Date(year, month + Number(b.dataset.nav), 1); renderCal(); });
+    calPop.querySelectorAll(".cal-day[data-d]").forEach(c => c.onclick = (e) => { e.stopPropagation(); if (calOnPick) calOnPick(c.dataset.d); closeCalendar(); });
+    calPop.querySelector(".cal-clear").onclick = (e) => { e.stopPropagation(); if (calOnPick) calOnPick(null); closeCalendar(); };
+    calPop.querySelector(".cal-today").onclick = (e) => { e.stopPropagation(); if (calOnPick) calOnPick(todayStr()); closeCalendar(); };
+  }
+  calPop.addEventListener("click", (e) => { e.stopPropagation(); });
+  document.addEventListener("click", (e) => {
+    if (calPop.style.display === "block" && !calPop.contains(e.target) && !e.target.closest(".date-pick") && !e.target.closest("#dDateRow") && !e.target.closest("#dEndRow")) closeCalendar();
+  });
+  window.addEventListener("resize", () => { if (calPop.style.display === "block") positionCal(); });
+
+
+  // ---- data ----
+  function all() { return R.all(); }
+  function renderAll() { renderNextUp(); renderFilters(); render(); if (selectedId) syncDetail(); }
+  function renderNextUp() {
+    const el = document.getElementById("nextUp");
+    const list = R.upcoming(6, 120);
+    el.innerHTML = list.map(o => {
+      const days = R.dayDiff(o.key);
+      let rel = "";
+      if (days === 0 && o.time != null) {
+        const n = new Date(), mins = Math.round((o.time - (n.getHours() + n.getMinutes() / 60)) * 60);
+        rel = mins < 60 ? `in ${Math.max(mins, 1)} min` : `in ${Math.floor(mins / 60)} h${mins % 60 ? " " + (mins % 60) + " min" : ""}`;
+      } else if (days > 1) rel = `in ${days} days`;
+      return `<div class="nu" data-rid="${o.r.id}" data-key="${o.key}">
+        <div class="nu-when"><span>${R.fmtDay(o.key)}${o.time != null ? " · " + R.fmtTime(o.time) : ""}</span><span>${rel}</span></div>
+        <div class="nu-title">🔔 ${escapeHtml(o.r.title)}</div>
+        ${R.repeating(o.r) ? `<div class="nu-rep">${R.repeatLabel(o.r)}</div>` : ""}
+      </div>`;
+    }).join("") + `<div class="nu add" id="nuAdd"><span class="material-icons-outlined">add_alert</span>New reminder</div>`;
+    if (!list.length) el.insertAdjacentHTML("afterbegin", `<div class="nu-empty">Nothing coming up with a date or time.</div>`);
+    el.querySelectorAll(".nu[data-rid]").forEach(c => c.onclick = () => { const r = R.byId(c.dataset.rid); if (r) R.openActions(r, c.dataset.key); });
+    document.getElementById("nuAdd").onclick = () => R.openEditor(null, { date: todayStr() });
+  }
+  function renderFilters() {
+    const el = document.getElementById("filters"); el.innerHTML = "";
+    FILTERS.forEach(f => {
+      const c = document.createElement("div");
+      c.className = "chip" + (filter === f.key ? " active" : "");
+      c.innerHTML = `<span class="material-icons-outlined">${f.icon}</span>${f.label}`;
+      c.onclick = () => { filter = f.key; renderFilters(); render(); };
+      el.appendChild(c);
+    });
+  }
+  function matchesFilter(r) {
+    const b = bucketOf(r), t = todayStr();
+    if (filter === "all") return b !== "completed";
+    if (filter === "completed") return b === "completed";
+    if (filter === "important") return r.important && b !== "completed";
+    if (filter === "repeat") return b === "repeat";
+    if (filter === "today" && b === "repeat") return R.appliesOn(r, t);
+    if (filter === "tomorrow" && b === "repeat") return R.appliesOn(r, plusDays(1));
+    return b === filter;
+  }
+  const GROUP_ORDER = ["missed","today","tomorrow","week","later","repeat","none","completed"];
+  const GROUP_LABEL = { missed:"Missed", today:"Today", tomorrow:"Tomorrow", week:"This Week", later:"Later", repeat:"Repeating", none:"No time yet", completed:"Done" };
+  function sortKey(r) {
+    const b = bucketOf(r);
+    if (b === "repeat") return `${String(Number(r.remind_time ?? -1) + 10).padStart(6, "0")}`;
+    if (b === "none") return String(r.sort_order || 0).padStart(16, "0");
+    return `${r.remind_date || "9999"} ${String(Number(r.remind_time ?? -1) + 10).padStart(6, "0")}`;
+  }
+  function render() {
+    const scroll = document.getElementById("scroll"); scroll.innerHTML = "";
+    let visible = all().filter(matchesFilter).sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+    document.getElementById("count").textContent = visible.length ? `${visible.length} reminder${visible.length>1?"s":""}` : "";
+    if (!visible.length) { scroll.innerHTML = `<div class="empty"><span class="material-icons-outlined">notifications_none</span>Nothing here. Add a reminder below.</div>`; return; }
+    const groups = {};
+    visible.forEach(r => { const b = bucketOf(r); (groups[b] = groups[b] || []).push(r); });
+    const showGroups = (filter === "all" || filter === "important" || filter === "today" || filter === "tomorrow");
+    if (showGroups) {
+      GROUP_ORDER.forEach(g => {
+        if (!groups[g] || !groups[g].length) return;
+        const lbl = document.createElement("div");
+        lbl.className = "group-label" + (g === "missed" ? " overdue" : g === "repeat" ? " repeat" : "");
+        lbl.textContent = GROUP_LABEL[g];
+        scroll.appendChild(lbl);
+        groups[g].forEach(r => scroll.appendChild(taskEl(r)));
+      });
+    } else { visible.forEach(r => scroll.appendChild(taskEl(r))); }
+  }
+  function taskEl(r) {
+    const el = document.createElement("div");
+    const done = doneNow(r);
+    el.className = "task" + (done ? " done" : "") + (r.id === selectedId ? " selected" : "");
+    const missed = !R.repeating(r) && r.remind_date && !r.completed && R.dayDiff(r.remind_date) < 0;
+    let meta = "";
+    if (R.repeating(r)) {
+      meta += `<span class="task-date time"><span class="material-icons-outlined">repeat</span>${R.repeatLabel(r)}</span>`;
+      if (r.remind_time != null) meta += `<span class="task-date time"><span class="material-icons-outlined">schedule</span>${R.fmtTime(r.remind_time)}</span>`;
+      if (done) meta += `<span class="task-date today-done"><span class="material-icons-outlined">check</span>Done today</span>`;
+      const nk = R.nextKey(r, todayStr());
+      if (nk && !(nk === todayStr())) meta += `<span class="task-date"><span class="material-icons-outlined">event</span>Next: ${fmtDate(nk)}</span>`;
+      if (r.end_date) meta += `<span class="task-date"><span class="material-icons-outlined">event_busy</span>Until ${fmtDate(r.end_date)}</span>`;
+    } else {
+      if (r.remind_date) meta += `<span class="task-date${missed ? " overdue" : ""}"><span class="material-icons-outlined">event</span>${fmtDate(r.remind_date)}</span>`;
+      if (r.remind_time != null) meta += `<span class="task-date time${missed ? " overdue" : ""}"><span class="material-icons-outlined">schedule</span>${R.fmtTime(r.remind_time)}</span>`;
+      if (R.noTime(r)) meta += `<span class="task-date"><span class="material-icons-outlined">more_time</span>No time yet</span>`;
+    }
+    if (r.note && r.note.trim()) meta += `<span class="task-note-ind"><span class="material-icons-outlined">notes</span></span>`;
+    el.innerHTML = `
+      <div class="check ${done ? "done" : ""}" title="${R.repeating(r) ? "Check off for " + fmtDate(targetKey(r)).toLowerCase() : "Mark done"}"><span class="material-icons-outlined">check</span></div>
+      <div class="task-main">
+        <div class="task-title">${escapeHtml(r.title)}</div>
+        <div class="task-meta">${meta}</div>
+      </div>
+      <button class="star-btn ${r.important ? "on" : ""}"><span class="material-icons-outlined">${r.important ? "star" : "star_border"}</span></button>
+    `;
+    el.querySelector(".check").onclick = (e) => { e.stopPropagation(); toggleComplete(r); };
+    el.querySelector(".star-btn").onclick = (e) => { e.stopPropagation(); R.update(r, { important: !r.important }); };
+    el.onclick = () => openDetail(r.id);
+    el.oncontextmenu = (e) => { e.preventDefault(); openCtxMenu(e.clientX, e.clientY, r); };
+    return el;
+  }
+  function escapeHtml(s){ return (s||"").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+  function persist(r, patch) { R.update(r, patch); }
+  function toggleComplete(r){ R.toggle(r, targetKey(r)); }
+
+  async function addReminder() {
+    const input = document.getElementById("newTitle");
+    const title = input.value.trim(); if (!title) return;
+    const time = R.fromHHMM(document.getElementById("newTime").value);
+    const repeat = document.getElementById("newRepeat").value;
+    let date = newDateVal;
+    if (repeat === "none" && !date && time != null) date = todayStr();   // a time with no date means today
+    const row = { title, remind_date: date, remind_time: time, repeat,
+      repeat_days: repeat === "weekly" ? [((parseYmd(date || todayStr()).getDay() + 6) % 7)] : [] };
+    input.value = ""; newDateVal = null; document.getElementById("newTime").value = ""; document.getElementById("newRepeat").value = "none"; updateAddBar();
+    await R.add(row);
+  }
+  function deleteReminder(id) {
+    const r = R.byId(id); if (!r) return;
+    if (selectedId === id) closeDetail();
+    R.remove(r);
+  }
+
+  // ---- detail panel ----
+  function openDetail(id) { selectedId = id; document.getElementById("detail").classList.add("open"); render(); syncDetail(); }
+  function closeDetail() { selectedId = null; document.getElementById("detail").classList.remove("open"); render(); }
+  function cur(){ return R.byId(selectedId); }
+  function syncDetail() {
+    const r = cur(); if (!r) { if (selectedId) closeDetail(); return; }
+    const rep = R.repeating(r), done = doneNow(r);
+    const dTitle = document.getElementById("dTitle");
+    if (document.activeElement !== dTitle) dTitle.value = r.title;
+    dTitle.className = "detail-title" + (done ? " done" : "");
+    document.getElementById("dCheck").className = "detail-check" + (done ? " done" : "");
+    const star = document.getElementById("dStar");
+    star.className = "drow star" + (r.important ? " on" : "");
+    star.querySelector(".material-icons-outlined").textContent = r.important ? "star" : "star_border";
+    star.querySelector(".rlabel").textContent = r.important ? "Important" : "Mark as important";
+    const tk = targetKey(r);
+    document.getElementById("dCompleteLabel").textContent = rep
+      ? (R.isDone(r, tk) ? `Done for ${fmtDate(tk).toLowerCase()}` : `Mark done for ${fmtDate(tk).toLowerCase()}`)
+      : (r.completed ? "Done" : "Mark as done");
+    document.getElementById("dDateLabel").textContent = rep ? "Starts" : "Date";
+    const dv = document.getElementById("dDateVal");
+    const missed = !rep && r.remind_date && !r.completed && R.dayDiff(r.remind_date) < 0;
+    dv.textContent = r.remind_date ? fmtDate(r.remind_date) : (rep ? "Already running" : "None");
+    dv.className = "rval" + (r.remind_date ? " set" : "") + (missed ? " overdue" : "");
+    const tIn = document.getElementById("dTime");
+    if (document.activeElement !== tIn) tIn.value = R.toHHMM(r.remind_time);
+    document.getElementById("dRepeat").value = r.repeat || "none";
+    const daysEl = document.getElementById("dDays");
+    daysEl.style.display = r.repeat === "weekly" ? "flex" : "none";
+    const on = new Set((r.repeat_days || []).map(Number));
+    daysEl.innerHTML = WD.map((d, i) => `<button type="button" data-d="${i}" class="${on.has(i) ? "on" : ""}">${d}</button>`).join("");
+    daysEl.querySelectorAll("button").forEach(b => b.onclick = () => {
+      const d = Number(b.dataset.d), set = new Set((r.repeat_days || []).map(Number));
+      set.has(d) ? set.delete(d) : set.add(d); if (!set.size) set.add(d);
+      persist(r, { repeat_days: [...set].sort() });
+    });
+    document.getElementById("dEndRow").style.display = rep ? "" : "none";
+    const ev = document.getElementById("dEndVal");
+    ev.textContent = r.end_date ? fmtDate(r.end_date) : "None"; ev.className = "rval" + (r.end_date ? " set" : "");
+    document.getElementById("dHint").textContent = R.noTime(r)
+      ? "No date or time yet. Pick one to see it on your schedule."
+      : "Shows as a bubble on your schedule and Today page. To also get a message from Claude at this time, tell Claude in the chat.";
+    if (document.activeElement !== document.getElementById("dNote")) document.getElementById("dNote").value = r.note || "";
+  }
+
+  document.getElementById("dClose").onclick = closeDetail;
+  document.getElementById("dCheck").onclick = () => { const r = cur(); if (r) toggleComplete(r); };
+  document.getElementById("dCompleteRow").onclick = () => { const r = cur(); if (r) toggleComplete(r); };
+  document.getElementById("dStar").onclick = () => { const r = cur(); if (r) persist(r, { important: !r.important }); };
+  document.getElementById("dDelete").onclick = () => { const r = cur(); if (r && confirm(`Delete the reminder "${r.title}"?`)) deleteReminder(r.id); };
+  document.getElementById("dDateRow").onclick = () => {
+    const r = cur(); if (!r) return;
+    openCalendar(document.getElementById("dDateVal"), r.remind_date, (v) => persist(r, { remind_date: v || null }));
+  };
+  document.getElementById("dEndRow").onclick = () => {
+    const r = cur(); if (!r) return;
+    openCalendar(document.getElementById("dEndVal"), r.end_date, (v) => persist(r, { end_date: v || null }));
+  };
+  document.getElementById("dTime").onchange = (e) => {
+    const r = cur(); if (!r) return;
+    const t = R.fromHHMM(e.target.value);
+    const patch = { remind_time: t };
+    if (t != null && !R.repeating(r) && !r.remind_date) patch.remind_date = todayStr();
+    persist(r, patch);
+  };
+  document.getElementById("dTimeClear").onclick = () => { const r = cur(); if (r) persist(r, { remind_time: null }); };
+  document.getElementById("dRepeat").onchange = (e) => {
+    const r = cur(); if (!r) return;
+    const v = e.target.value, patch = { repeat: v };
+    if (v === "weekly" && !(r.repeat_days || []).length) patch.repeat_days = [((parseYmd(r.remind_date || todayStr()).getDay() + 6) % 7)];
+    if (v === "none") { patch.end_date = null; if (!r.remind_date && r.remind_time != null) patch.remind_date = todayStr(); }
+    persist(r, patch);
+  };
+  document.getElementById("dTitle").onblur = (e) => { const r = cur(); const v = e.target.value.trim(); if (r && v && v !== r.title) persist(r, { title: v }); };
+  document.getElementById("dTitle").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } };
+  document.getElementById("dNote").onblur = (e) => { const r = cur(); if (r && e.target.value !== (r.note || "")) persist(r, { note: e.target.value }); };
+
+  // ---- add bar ----
+  function updateAddBar(){
+    const btn = document.getElementById("datePickBtn");
+    const rep = document.getElementById("newRepeat").value;
+    document.getElementById("datePickText").textContent = newDateVal ? (rep === "none" ? "" : "From ") + fmtDate(newDateVal) : (rep === "none" ? "Set date" : "Starts now");
+    btn.classList.toggle("set", !!newDateVal);
+    const t = document.getElementById("newTime"); t.classList.toggle("set", !!t.value);
+    document.getElementById("newRepeat").classList.toggle("set", rep !== "none");
+  }
+  document.getElementById("datePickBtn").onclick = () => {
+    openCalendar(document.getElementById("datePickBtn"), newDateVal, (v) => { newDateVal = v; updateAddBar(); });
+  };
+  document.getElementById("newTime").onchange = updateAddBar;
+  document.getElementById("newRepeat").onchange = updateAddBar;
+  document.getElementById("addGo").onclick = addReminder;
+  document.getElementById("newTitle").addEventListener("keydown", (e) => { if (e.key === "Enter") addReminder(); });
+
+  // ---- right-click menu on a reminder ----
+  const ctxMenu = document.getElementById("ctxMenu");
+  let ctxTask = null;
+  function openCtxMenu(x, y, r) {
+    ctxTask = r;
+    ctxMenu.style.display = "block";
+    const w = ctxMenu.offsetWidth, h = ctxMenu.offsetHeight;
+    if (x + w > window.innerWidth - 8) x = window.innerWidth - w - 8;
+    if (y + h > window.innerHeight - 8) y = window.innerHeight - h - 8;
+    ctxMenu.style.left = x + "px";
+    ctxMenu.style.top = y + "px";
+  }
+  function closeCtxMenu() { ctxMenu.style.display = "none"; ctxTask = null; }
+  ctxMenu.querySelectorAll(".ctx-item").forEach(item => {
+    item.onclick = (e) => {
+      e.stopPropagation();
+      const r = ctxTask; if (!r) return;
+      const act = item.dataset.act;
+      if (act === "today") persist(r, { remind_date: todayStr() });
+      else if (act === "tomorrow") persist(r, { remind_date: plusDays(1) });
+      else if (act === "pick") {
+        const anchor = { getBoundingClientRect: () => ({ top: parseFloat(ctxMenu.style.top), bottom: parseFloat(ctxMenu.style.top)+10, left: parseFloat(ctxMenu.style.left), right: parseFloat(ctxMenu.style.left)+10, width: 10, height: 10 }) };
+        openCalendar(anchor, r.remind_date, (v) => persist(r, { remind_date: v || null }));
+      }
+      else if (act === "edit") R.openEditor(r);
+      else if (act === "notime") persist(r, { remind_date: null, remind_time: null, repeat: "none", repeat_days: [], end_date: null });
+      else if (act === "delete") { if (confirm(`Delete the reminder "${r.title}"?`)) deleteReminder(r.id); }
+      closeCtxMenu();
+    };
+  });
+  document.addEventListener("click", (e) => { if (!ctxMenu.contains(e.target)) closeCtxMenu(); });
+  document.addEventListener("scroll", closeCtxMenu, true);
+  window.addEventListener("resize", closeCtxMenu);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeCtxMenu(); closeCalendar(); } });
+
+  setStatus("saving", "Loading");
+  R.init(sb, renderAll, setStatus);
+  updateAddBar();
+  // Keep "Next up" and Missed current as the day goes on.
+  setInterval(() => { renderNextUp(); render(); }, 60 * 1000);
+</script>
+</body>
+</html>

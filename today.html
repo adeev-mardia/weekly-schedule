@@ -14,6 +14,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="schedule-versions.js"></script>
+<script src="reminders.js"></script>
 <style>
   :root {
     --bg: #1b1b1f; --panel: #26262b; --panel-2: #2e2e34; --line: #38383f;
@@ -127,6 +128,14 @@
   .days button.on { border-color: var(--accent); background: var(--panel-2); }
   .days button i { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: #ffce54; }
   .day-title { font-size: 22px; font-weight: 700; margin: 4px 4px 10px; }
+
+  /* Reminders: small chat bubbles at their time, between the activities */
+  .sec-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; }
+  .sec-head h2 { margin: 0 4px; }
+  .add-rm { border: 1px solid rgba(255,206,84,0.5); background: rgba(255,206,84,0.1); color: #ffe2a0; border-radius: 10px; padding: 7px 11px; font: inherit; font-size: 13px; font-weight: 600; }
+  .rm-line { display: flex; align-items: center; gap: 12px; padding: 1px 14px 1px 31px; }
+  .rm-line .rtime { width: 74px; flex-shrink: 0; font-size: 13px; color: rgba(255,206,84,0.75); font-variant-numeric: tabular-nums; }
+  .rm-line .rm-bubble { font-size: 13.5px; }
 </style>
 </head>
 <body>
@@ -145,12 +154,13 @@
   <div id="nowCard"></div>
   <div id="nextCard"></div>
 
-  <h2 id="restTitle">Today</h2>
+  <div class="sec-head"><h2 id="restTitle">Today</h2><button class="add-rm" id="addRm">＋ Reminder</button></div>
   <div class="list" id="list"></div>
 
   <nav class="nav">
     <a href="#days"><span>📅</span>Other days</a>
     <a href="#checkin"><span>✅</span>Check in</a>
+    <a href="reminders.html"><span>🔔</span>Reminders</a>
     <a href="calendar.html"><span>✏️</span>Edit week</a>
   </nav>
 </div>
@@ -166,7 +176,7 @@
     <button id="dvNext" aria-label="Next week">›</button>
   </div>
   <div class="days" id="dvDays"></div>
-  <div class="day-title" id="dvTitle"></div>
+  <div class="sec-head"><div class="day-title" id="dvTitle" style="margin-bottom:0"></div><button class="add-rm" id="dvAddRm">＋ Reminder</button></div>
   <div class="list" id="dvList"></div>
   <footer><a href="calendar.html">Edit this week on the full page</a></footer>
 </div>
@@ -244,6 +254,23 @@
   }
   const tag = (ev) => ev.source === "override" ? `<span class="oneoff">one-off</span>`
     : ev.source === "week" ? `<span class="oneoff">this week</span>` : "";
+
+  // Activities with that day's reminders slotted in at their times (reminders with no time go first).
+  const RM = window.Reminders;
+  function withReminders(items, date, rowHtml) {
+    const rems = RM ? RM.occurrencesOn(date) : [];
+    const rmHtml = (o) => `<div class="rm-line"><div class="rtime">${o.time == null ? "Any time" : fmt(o.time)}</div>${RM.bubble(o, { hideTime: true })}</div>`;
+    const out = [];
+    rems.filter(o => o.time == null).forEach(o => out.push(rmHtml(o)));
+    const timed = rems.filter(o => o.time != null);
+    let i = 0;
+    items.forEach(ev => {
+      while (i < timed.length && timed[i].time <= ev.start) out.push(rmHtml(timed[i++]));
+      out.push(rowHtml(ev));
+    });
+    while (i < timed.length) out.push(rmHtml(timed[i++]));
+    return { html: out.join(""), count: rems.length };
+  }
 
   function render() {
     const { now, day, hour } = todayInfo();
@@ -335,8 +362,7 @@
     }
 
     // Rest of the day
-    document.getElementById("restTitle").textContent = items.length ? `${day}'s plan` : "";
-    list.innerHTML = items.map(ev => {
+    const merged = withReminders(items, now, ev => {
       const cls = ev === current ? "current" : ev.end <= hour ? "done" : "";
       return `<div class="row ${cls}" style="--cat:${catVar(ev.cat)}">
         <div class="stripe"></div>
@@ -344,7 +370,10 @@
         <div class="rname">${esc(ev.name)}${tag(ev)}</div>
         <div class="rdur">${dur(ev.dur)}</div>
       </div>`;
-    }).join("");
+    });
+    document.getElementById("restTitle").textContent = items.length ? `${day}'s plan` : merged.count ? "Reminders" : "";
+    list.innerHTML = merged.html;
+    if (RM) RM.bind(list);
     const gone = SV.planFor(state, now, overrides).displaced;
     if (gone.length) list.insertAdjacentHTML("beforeend", `<div class="ghost">Moved out by today's one-off plans: ${gone.map(g => esc(g.name)).join(", ")}</div>`);
   }
@@ -521,12 +550,14 @@
     const list = document.getElementById("dvList");
     if (!state) { list.innerHTML = `<div class="empty">Loading your schedule…</div>`; return; }
     const plan = SV.planFor(state, dvDate, overrides);
-    list.innerHTML = plan.items.length ? plan.items.map(ev => `<div class="row" style="--cat:${catVar(ev.cat)}">
+    const merged = withReminders(plan.items, dvDate, ev => `<div class="row" style="--cat:${catVar(ev.cat)}">
         <div class="stripe"></div>
         <div class="rtime">${fmt(ev.start)}</div>
         <div class="rname">${esc(ev.name)}${tag(ev)}</div>
         <div class="rdur">${dur(ev.dur)}</div>
-      </div>`).join("") : `<div class="empty">Nothing planned this day.</div>`;
+      </div>`);
+    list.innerHTML = merged.html || `<div class="empty">Nothing planned this day.</div>`;
+    if (RM) RM.bind(list);
     const removed = plan.removedByWeek.filter(r => !(wk && wk.added.some(a => a.was && SV.sameEv(a.was, dayName, r.name, r.start))));
     if (removed.length) list.insertAdjacentHTML("beforeend", `<div class="ghost">Taken off for this week: ${removed.map(g => esc(g.name)).join(", ")}</div>`);
     if (plan.displaced.length) list.insertAdjacentHTML("beforeend", `<div class="ghost">Moved out by one-off plans: ${plan.displaced.map(g => esc(g.name)).join(", ")}</div>`);
@@ -543,6 +574,13 @@
     else render();
   }
   window.addEventListener("hashchange", route);
+
+  // Reminders: redraw whenever they load or change.
+  if (RM) {
+    RM.init(sb, () => { if (!mainView.hidden) render(); if (!daysView.hidden) renderDays(); });
+    document.getElementById("addRm").onclick = () => RM.openEditor(null, { date: RM.todayKey() });
+    document.getElementById("dvAddRm").onclick = () => RM.openEditor(null, { date: SV.dateKey(dvDate || new Date()) });
+  }
 
   loadLocal();
   route();
