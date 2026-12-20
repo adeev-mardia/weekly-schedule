@@ -254,7 +254,7 @@
   const ROW_ID = "main";
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-  const DEFAULT_START_HOUR = 5, DEFAULT_END_HOUR = 23, SLOT_MIN = 15, SLOT_PX = 24, HOUR_PX = SLOT_PX * (60 / SLOT_MIN);
+  const DEFAULT_START_HOUR = 4, DEFAULT_END_HOUR = 23, SLOT_MIN = 15, SLOT_PX = 24, HOUR_PX = SLOT_PX * (60 / SLOT_MIN);
   let START_HOUR = DEFAULT_START_HOUR, END_HOUR = DEFAULT_END_HOUR;
   const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
   const STORAGE_KEY = "adeev_schedule_v3";
@@ -501,7 +501,7 @@
 
     const body = document.getElementById("gridBody"); body.innerHTML = "";
     body.style.gridTemplateColumns = narrow ? "var(--time-col) 1fr" : "";
-    // Plans for the days on screen; the time axis stretches to fit anything before 5 AM or after 11 PM.
+    // Plans for the days on screen; the time axis runs 4 AM to 11 PM and stretches to fit anything outside that.
     const plans = {};
     shown.forEach(di => { plans[di] = SV.planFor(state, w[di], weekOverrides); });
     let lo = DEFAULT_START_HOUR, hi = DEFAULT_END_HOUR;
