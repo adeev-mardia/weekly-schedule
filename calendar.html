@@ -14,7 +14,7 @@
     --bg: #1b1b1f; --panel: #26262b; --panel-2: #2e2e34; --hover:#313139;
     --line: #38383f; --grid-line:#2c2c32; --text: #e8e8ea; --muted: #9a9aa2; --faint:#6f6f77;
     --accent: #7c8cff; --danger:#ff6b6b;
-    --half-height: 30px; --start-hour: 5; --end-hour: 23; --time-col: 64px;
+    --slot-height: 24px; --time-col: 64px;
     --fitness:#c8933a; --learning:#3a93b5; --work:#3f9d5a; --personal:#c85566; --admin:#8a6bc4;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -53,11 +53,12 @@
   .cal-scroll::-webkit-scrollbar { width: 9px; } .cal-scroll::-webkit-scrollbar-thumb { background: #3c3c44; border-radius: 5px; }
   .grid-body { display: grid; grid-template-columns: var(--time-col) repeat(7, 1fr); }
   .time-gutter { position: relative; }
-  .time-label { height: var(--half-height); text-align: right; padding-right: 8px; font-size: 10.5px; color: var(--faint); transform: translateY(-6px); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .time-label.half { opacity: 0.5; font-size: 9.5px; }
+  .time-label { height: var(--slot-height); text-align: right; padding-right: 8px; font-size: 10.5px; font-weight: 600; color: var(--muted); transform: translateY(-6px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .time-label.quarter { font-weight: 400; font-size: 9.5px; color: var(--faint); opacity: 0.75; }
   .day-col { position: relative; border-left: 1px solid var(--grid-line); }
-  .half-line { height: var(--half-height); box-sizing: border-box; border-bottom: 1px solid #232328; cursor: pointer; }
-  .half-line.hour { border-bottom: 1px solid var(--grid-line); }
+  .half-line { height: var(--slot-height); box-sizing: border-box; border-bottom: 1px dotted #26262b; cursor: pointer; }
+  .half-line.half { border-bottom: 1px solid #26262b; }
+  .half-line.hour { border-bottom: 1px solid #3a3a42; }
   .half-line:hover { background: #212127; }
 
   .event {
@@ -68,6 +69,10 @@
   .event:hover { filter: brightness(1.12); z-index: 20; overflow: visible; }
   .event.selected { outline: 2px solid var(--accent); outline-offset: -1px; }
   .event .title { font-weight: 600; }
+  .event.short { padding: 1px 7px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .event.short .title { overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+  .event.short .time { margin-top: 0; flex-shrink: 0; }
+  .event.short .note-ind { position: static; order: 3; }
   .event .time { font-size: 0.86em; opacity: 0.8; margin-top: 1px; }
   .event .note-ind { position: absolute; top: 3px; right: 4px; }
   .event .note-ind .material-icons-outlined { font-size: 12px; opacity: 0.7; }
@@ -249,7 +254,8 @@
   const ROW_ID = "main";
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-  const START_HOUR = 5, END_HOUR = 23, HALF_PX = 30;
+  const DEFAULT_START_HOUR = 5, DEFAULT_END_HOUR = 23, SLOT_MIN = 15, SLOT_PX = 24, HOUR_PX = SLOT_PX * (60 / SLOT_MIN);
+  let START_HOUR = DEFAULT_START_HOUR, END_HOUR = DEFAULT_END_HOUR;
   const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
   const STORAGE_KEY = "adeev_schedule_v3";
 
@@ -495,17 +501,30 @@
 
     const body = document.getElementById("gridBody"); body.innerHTML = "";
     body.style.gridTemplateColumns = narrow ? "var(--time-col) 1fr" : "";
-    const halfSlots = (END_HOUR - START_HOUR) * 2;
+    // Plans for the days on screen; the time axis stretches to fit anything before 5 AM or after 11 PM.
+    const plans = {};
+    shown.forEach(di => { plans[di] = SV.planFor(state, w[di], weekOverrides); });
+    let lo = DEFAULT_START_HOUR, hi = DEFAULT_END_HOUR;
+    Object.values(plans).forEach(pl => [pl.items, pl.displaced, pl.removedByWeek].forEach(list => (list || []).forEach(ev => {
+      const st = Number(ev.start), en = Number(ev.end != null ? ev.end : st + Number(ev.dur));
+      if (isFinite(st)) lo = Math.min(lo, Math.floor(st));
+      if (isFinite(en)) hi = Math.max(hi, Math.ceil(en));
+    })));
+    START_HOUR = Math.max(0, lo); END_HOUR = Math.min(24, hi);
+    const slots = (END_HOUR - START_HOUR) * (60 / SLOT_MIN);
     const gutter = document.createElement("div"); gutter.className = "time-gutter";
-    for (let i=0;i<halfSlots;i++){ const tm=(START_HOUR*60)+i*30; const lbl=document.createElement("div"); lbl.className="time-label"+((tm%60)!==0?" half":""); lbl.textContent=fmt(tm/60); gutter.appendChild(lbl); }
+    for (let i=0;i<slots;i++){ const tm=(START_HOUR*60)+i*SLOT_MIN; const lbl=document.createElement("div"); const onHour=(tm%60)===0;
+      lbl.className="time-label"+(onHour?"":" quarter"); lbl.textContent=onHour?fmt(tm/60):":"+String(tm%60).padStart(2,"0"); gutter.appendChild(lbl); }
     body.appendChild(gutter);
 
     shown.forEach(di => {
       const day = DAYS[di], date = w[di];
-      const plan = SV.planFor(state, date, weekOverrides);
+      const plan = plans[di];
       const col = document.createElement("div"); col.className = "day-col";
-      for (let i=0;i<halfSlots;i++){ const tm=(START_HOUR*60)+i*30; const line=document.createElement("div"); line.className="half-line"+((tm%60===0)?" hour":""); const sh=tm/60; line.onclick=()=>openAdd(day,sh); col.appendChild(line); }
-      const place = (el, start, dur) => { el.style.top = ((start-START_HOUR)*2*HALF_PX)+"px"; el.style.height = Math.max(dur*2*HALF_PX-3, 15)+"px"; };
+      // Each row is one 15-minute slot; the line under it marks where the next slot starts.
+      for (let i=0;i<slots;i++){ const tm=(START_HOUR*60)+i*SLOT_MIN; const end=tm+SLOT_MIN; const line=document.createElement("div");
+        line.className="half-line"+(end%60===0?" hour":end%30===0?" half":""); const sh=tm/60; line.onclick=()=>openAdd(day,sh); col.appendChild(line); }
+      const place = (el, start, dur) => { const h = dur*HOUR_PX; el.style.top = ((start-START_HOUR)*HOUR_PX)+"px"; el.style.height = Math.max(h-2, 14)+"px"; if (h < 40) el.classList.add("short"); };
 
       // Removed just for this week (and not moved elsewhere): faint, tap to bring back.
       const replaced = (r) => wk && wk.added.some(a => a.was && SV.sameEv(a.was, day, r.name, r.start));
