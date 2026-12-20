@@ -1,6 +1,6 @@
 // Service worker for the Today app: keeps the page working offline.
 // Schedule data itself comes from Supabase and is saved in localStorage by today.html.
-const CACHE = "today-v6";
+const CACHE = "today-v7";
 const SHELL = [
   "today.html",
   "schedule-versions.js",
