@@ -1,6 +1,6 @@
 {
-  "name": "Adeev — Today",
-  "short_name": "Today",
+  "name": "Cadence",
+  "short_name": "Cadence",
   "description": "Today's schedule, with what you should be doing right now.",
   "start_url": "today.html",
   "scope": "./",
