@@ -1,0 +1,15 @@
+{
+  "name": "Waypoint",
+  "short_name": "Waypoint",
+  "description": "Game-style street map with search, routes and a drive HUD.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#efe8dc",
+  "theme_color": "#ff2d87",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

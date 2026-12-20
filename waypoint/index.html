@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Waypoint</title>
+<meta name="description" content="Waypoint is a dark, game-style street map for the phone: search places, drop a waypoint, get routes with travel time and distance, and drive with a turn-by-turn HUD.">
+<meta name="theme-color" content="#ff2d87">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Waypoint">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link href="app.css" rel="stylesheet">
+</head>
+<body data-theme="day">
+
+<div id="splash">
+  <svg class="skyline" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 120V84h18V60h14v24h10V40h22v44h8V70h16v14h12V30l12-10 12 10v54h10V64h20v20h8V48h18v36h10V74h14v10h12V36h20v48h10V58h16v26h12V66h22v18h12V50h18v34h14v36z"/>
+  </svg>
+  <div class="splash-inner">
+    <div class="logo">WAYPOINT</div>
+    <div class="tag">Street map for the city you actually live in</div>
+    <div class="loadbar"><i></i></div>
+  </div>
+</div>
+
+<div id="map" aria-label="Map"></div>
+
+<!-- Explore: search bar and category chips -->
+<header id="top">
+  <div class="searchrow">
+    <button class="iconbtn" id="menuBtn" aria-label="Menu">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+    </button>
+    <input id="q" type="search" placeholder="Where to?" autocomplete="off" enterkeyhint="search" aria-label="Search places">
+    <button class="iconbtn" id="clearQ" aria-label="Clear search" hidden>
+      <svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+    </button>
+  </div>
+  <div id="chips" class="chips"></div>
+</header>
+
+<!-- Planner: from / stops / to -->
+<header id="planner" hidden>
+  <div class="prow">
+    <button class="iconbtn" id="plannerBack" aria-label="Back">
+      <svg viewBox="0 0 24 24"><path d="M15.4 5 8.4 12l7 7-1.4 1.4L5.6 12l8.4-8.4z"/></svg>
+    </button>
+    <div class="pfields" id="pfields"></div>
+    <button class="iconbtn" id="swapBtn" aria-label="Swap start and destination">
+      <svg viewBox="0 0 24 24"><path d="M7 4l-4 4h3v8h2V8h3zm10 16l4-4h-3V8h-2v8h-3z"/></svg>
+    </button>
+  </div>
+  <div class="prow2">
+    <button class="pill" id="addStop">+ Stop</button>
+    <label class="pill leave">Leave <input type="time" id="leaveAt" aria-label="Leave at"></label>
+    <button class="pill" id="leaveNow">Now</button>
+  </div>
+</header>
+
+<div id="suggest" hidden></div>
+
+<!-- Right side buttons -->
+<div id="fabs">
+  <button class="fab" id="compassBtn" aria-label="Point north"><svg viewBox="0 0 24 24" id="compassIcon"><path d="M12 2l4 10h-8z" fill="var(--route)"/><path d="M12 22l-4-10h8z" fill="currentColor" opacity=".45"/></svg></button>
+  <button class="fab" id="threeDBtn" aria-label="Toggle 3D">3D</button>
+  <button class="fab" id="themeBtn" aria-label="Switch map look"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zm-7.2 8.5L12 15.5l7.2-4 1.8 1-9 5-9-5zm0 4L12 19.5l7.2-4 1.8 1-9 5-9-5z"/></svg></button>
+  <button class="fab big" id="locateBtn" aria-label="Show my location"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1a7 7 0 0 0 5.9 5.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button>
+</div>
+
+<!-- Bottom sheet -->
+<section id="sheet" class="collapsed" aria-live="polite">
+  <button id="handle" aria-label="Expand panel"><i></i></button>
+  <div id="sheetBody"></div>
+</section>
+
+<!-- Drive HUD -->
+<div id="hud" hidden>
+  <div id="turn">
+    <div id="turnIcon"></div>
+    <div class="turntext"><div id="turnDist">--</div><div id="turnRoad">Starting route</div></div>
+    <div id="thenBox" hidden><span>then</span><div id="thenIcon"></div></div>
+  </div>
+  <div id="heat" aria-label="Traffic level"></div>
+  <div id="radar">
+    <div id="remDistBig">--</div>
+    <div class="radarbox">
+      <div id="speed"><b id="speedVal">0</b><span>km/h</span></div>
+      <div id="heading">N</div>
+    </div>
+    <div class="meter pink"><svg viewBox="0 0 24 24"><path d="M6 3.5h1.8V21H6zM8.5 4h10l-2.5 4 2.5 4h-10z"/></svg><div class="bars"><i id="progBar"></i></div></div>
+    <div class="meter purple"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm1 9.4 3.3 3.3-1.4 1.4L11 13.2V7h2z"/></svg><div class="bars"><i id="timeBar"></i></div></div>
+  </div>
+  <div id="destName"></div>
+  <button class="fab" id="recenterBtn" hidden>Re-centre</button>
+  <div id="tripbar">
+    <button class="iconbtn danger" id="endBtn" aria-label="End route"><svg viewBox="0 0 24 24"><path d="M5 6.4 6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12z"/></svg></button>
+    <div class="tripstats">
+      <div><b id="etaTime">--</b><span>arrive</span></div>
+      <div><b id="remTime">--</b><span>left</span></div>
+      <div><b id="remDist">--</b><span>to go</span></div>
+    </div>
+    <button class="iconbtn" id="muteBtn" aria-label="Mute voice"><svg viewBox="0 0 24 24" id="muteIcon"></svg></button>
+  </div>
+</div>
+
+<div id="mission" hidden><div class="m1">DESTINATION REACHED</div><div class="m2" id="missionSub"></div></div>
+
+<!-- Side menu -->
+<aside id="menu" hidden>
+  <div class="menuhead"><div class="logo small">WAYPOINT</div><button class="iconbtn" id="menuClose" aria-label="Close menu"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button></div>
+  <div id="menuBody"></div>
+</aside>
+
+<div id="modal" hidden><div class="modalbox" id="modalBox"></div></div>
+<div id="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="style.js"></script>
+<script src="icons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
