@@ -87,6 +87,26 @@
   .wk-tag { color: #ffce54; font-weight: 600; }
   .event.ghost { background: transparent; border: 1px dashed var(--faint); border-left: 3px dashed var(--faint); color: var(--faint); z-index: 1; }
   .event.ghost .title { text-decoration: line-through; font-weight: 500; }
+  /* The activity happening right now (IST): ring, glow, bigger text and a "Now" tag. */
+  .event .now-tag { display: none; }
+  .event.now {
+    z-index: 15; left: -2px; right: -2px; min-height: 50px; padding: 5px 8px;
+    font-size: 13px; border-left-width: 5px; filter: brightness(1.25) saturate(1.2);
+    box-shadow: 0 0 0 2px #fff, 0 0 18px 4px rgba(124,140,255,0.75);
+    animation: nowPulse 2.4s ease-in-out infinite;
+  }
+  .event.now .title { font-weight: 700; font-size: 1.05em; }
+  .event.now .time { opacity: 0.95; }
+  .event.now.short { display: block; white-space: normal; padding: 5px 8px; }
+  .event.now.short .title { white-space: nowrap; }
+  .event.now .now-tag {
+    display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 5px;
+    background: #fff; color: #1b1b1f; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; vertical-align: 1px;
+  }
+  @keyframes nowPulse { 0%,100% { box-shadow: 0 0 0 2px #fff, 0 0 14px 3px rgba(124,140,255,0.6); } 50% { box-shadow: 0 0 0 2px #fff, 0 0 24px 7px rgba(124,140,255,0.9); } }
+  .now-line { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid #ff5a5a; z-index: 14; pointer-events: none; display: none; }
+  .now-line::before { content: ""; position: absolute; left: -5px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: #ff5a5a; }
+  .day-col.is-today { background: rgba(124,140,255,0.04); }
   .mark { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ffce54; vertical-align: middle; }
 
   /* Week bar */
@@ -520,7 +540,8 @@
     shown.forEach(di => {
       const day = DAYS[di], date = w[di];
       const plan = plans[di];
-      const col = document.createElement("div"); col.className = "day-col";
+      const col = document.createElement("div"); col.className = "day-col"; col.dataset.day = SV.dateKey(date);
+      const nowLine = document.createElement("div"); nowLine.className = "now-line"; col.appendChild(nowLine);
       // Each row is one 15-minute slot; the line under it marks where the next slot starts.
       for (let i=0;i<slots;i++){ const tm=(START_HOUR*60)+i*SLOT_MIN; const end=tm+SLOT_MIN; const line=document.createElement("div");
         line.className="half-line"+(end%60===0?" hour":end%30===0?" half":""); const sh=tm/60; line.onclick=()=>openAdd(day,sh); col.appendChild(line); }
@@ -541,8 +562,9 @@
         const el = document.createElement("div");
         el.className = `event ${ev.cat}` + (ev.source === "week" ? " weekonly" : "") + (isSel(date, ev) ? " selected" : "") + (dimmed ? " dimmed" : "");
         place(el, ev.start, ev.dur);
+        if (!dimmed) markTimed(el, date, ev);
         const hasNote = notes[ev.name] && notes[ev.name].trim();
-        el.innerHTML = `${hasNote?'<span class="note-ind"><span class="material-icons-outlined">notes</span></span>':''}<div class="title">${escapeHtml(ev.name)}</div><div class="time">${fmt(ev.start)} – ${fmt(ev.end)}${ev.source === "week" ? ' · <span class="wk-tag">this week</span>' : ""}</div>`;
+        el.innerHTML = `${hasNote?'<span class="note-ind"><span class="material-icons-outlined">notes</span></span>':''}<div class="title"><span class="now-tag">NOW</span>${escapeHtml(ev.name)}</div><div class="time">${fmt(ev.start)} – ${fmt(ev.end)}${ev.source === "week" ? ' · <span class="wk-tag">this week</span>' : ""}</div>`;
         el.title = (ev.source === "week" ? "Just for this week. " : "") + (dimmed ? "Skipped that day for a one-off plan. " : "") + (hasNote ? notes[ev.name] : "");
         el.onclick = (e) => { e.stopPropagation(); openEdit(date, day, ev); };
         col.appendChild(el);
@@ -551,15 +573,49 @@
       plan.displaced.forEach(ev => draw(ev, true));
       plan.items.filter(ev => ev.source === "override").forEach(ev => {
         const el = document.createElement("div");
-        el.className = "event override"; place(el, ev.start, ev.dur);
+        el.className = "event override"; place(el, ev.start, ev.dur); markTimed(el, date, ev);
         el.title = `One-off plan for ${shortDate(date)} only. The faded activities are skipped that day.`;
-        el.innerHTML = `<div class="title">${escapeHtml(ev.name)}</div><div class="time">${fmt(ev.start)} – ${fmt(ev.end)} · ${shortDate(date)} only</div>`;
+        el.innerHTML = `<div class="title"><span class="now-tag">NOW</span>${escapeHtml(ev.name)}</div><div class="time">${fmt(ev.start)} – ${fmt(ev.end)} · ${shortDate(date)} only</div>`;
         el.onclick = (e) => e.stopPropagation();
         col.appendChild(el);
       });
       body.appendChild(col);
     });
+    updateNow();
   }
+
+  // ---- What's happening right now (Indian Standard Time) ----
+  function nowIST() {
+    const p = {}; new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })
+      .formatToParts(new Date()).forEach(x => p[x.type] = x.value);
+    return { key: `${p.year}-${p.month}-${p.day}`, hour: (Number(p.hour) % 24) + Number(p.minute) / 60 };
+  }
+  function markTimed(el, date, ev) {
+    el.dataset.day = SV.dateKey(date); el.dataset.start = ev.start; el.dataset.end = ev.end != null ? ev.end : Number(ev.start) + Number(ev.dur);
+  }
+  let scrolledToNow = false;
+  function updateNow() {
+    const n = nowIST();
+    document.querySelectorAll(".event[data-start]").forEach(el => {
+      const on = el.dataset.day === n.key && Number(el.dataset.start) <= n.hour && n.hour < Number(el.dataset.end);
+      el.classList.toggle("now", on);
+    });
+    document.querySelectorAll(".day-col").forEach(col => {
+      const today = col.dataset.day === n.key;
+      col.classList.toggle("is-today", today);
+      const line = col.querySelector(".now-line");
+      if (!line) return;
+      const show = today && n.hour >= START_HOUR && n.hour <= END_HOUR;
+      line.style.display = show ? "block" : "none";
+      if (show) line.style.top = ((n.hour - START_HOUR) * HOUR_PX) + "px";
+      if (show && !scrolledToNow) {
+        scrolledToNow = true;
+        const sc = document.querySelector(".cal-scroll");
+        sc.scrollTop = Math.max(0, (n.hour - START_HOUR) * HOUR_PX - sc.clientHeight / 3);
+      }
+    });
+  }
+  setInterval(updateNow, 30000);
 
   // ---- Edit panel ----
   const detail = document.getElementById("detail");
